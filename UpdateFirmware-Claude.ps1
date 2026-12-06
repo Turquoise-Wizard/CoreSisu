@@ -47,7 +47,7 @@ $hpiaFolder = Join-Path $permanentFolder "HPIA"
 $hpWorkFolder = Join-Path $permanentFolder "HPIA-Work"
 $sourceScriptPath = $PSCommandPath
 
-# Only this line may contain the real password; the saved copy gets the placeholder back.
+# Only this line may contain the real password; the saved copy gets the placeholder back..
 $biosPassword = "<BIOS_PASSWORD>"
 
 $dellInstallerName = "DCU_M9H5F_WIN64_5.7.2_A00.exe"
