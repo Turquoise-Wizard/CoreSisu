@@ -8,7 +8,8 @@
     DEPLOYMENT RUN (script started from SCCM / a share / USB, i.e. not from the saved copy)
       - The real BIOS password must be filled in below and the vendor installers must be next to the script.
       - Locks C:\ProgramData\Manufacturer-Updates to SYSTEM + Administrators.
-      - Stores the BIOS password there (DPAPI, machine-bound) and saves a copy of this script WITHOUT the password.
+      - Stores the BIOS password there (DPAPI, machine-bound) and saves a copy of this script WITHOUT the
+        password.
       - Registers a daily SYSTEM task that runs the saved copy, then runs the updates once right away.
 
     SCHEDULED RUNS (saved copy)
@@ -21,46 +22,64 @@
 
 .PARAMETER Force
     Run even if the last successful run is less than 30 days old (saved copy only).
+
+.EXAMPLE
+    .\UpdateFirmware-Claude.ps1
+
+    Deployment run: stores the password, saves the copy, registers the task and applies updates.
+
+.EXAMPLE
+    & 'C:\ProgramData\Manufacturer-Updates\UpdateFirmware.ps1' -Force
+
+    Runs the saved copy by hand even though the last successful run is less than 30 days old.
 #>
 [CmdletBinding()]
 param(
-    [switch]$Force
+    [Parameter()]
+    [switch]
+    $Force
 )
 
-$ErrorActionPreference = "Stop"
-Add-Type -AssemblyName System.Security
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName 'System.Security'
 
 # ----------------------------------------------------------------------------------------------
 # Settings
 # ----------------------------------------------------------------------------------------------
 $computerName = $env:COMPUTERNAME
-$logFolder = "C:\Temp"
-$logPath = Join-Path $logFolder "$computerName-UpdateFirmware.log"
-$networkLogFolder = "\\hus.fi\hussccmfs\Siirto\WilleS\PS\UpdateFirmware"
-$permanentFolder = "C:\ProgramData\Manufacturer-Updates"
-$permanentScript = Join-Path $permanentFolder "UpdateFirmware.ps1"
-$restartMarkerPath = Join-Path $permanentFolder "FirmwareRestartPending.json"
-$lastSuccessPath = Join-Path $permanentFolder "LastSuccess.txt"
-$biosPasswordPath = Join-Path $permanentFolder "bios.dat"
-$dellPasswordDirectory = Join-Path $permanentFolder "DellPwd"
-$hpiaFolder = Join-Path $permanentFolder "HPIA"
-$hpWorkFolder = Join-Path $permanentFolder "HPIA-Work"
+$logFolderPath = 'C:\Temp'
+$logPath = Join-Path -Path $logFolderPath -ChildPath "$computerName-UpdateFirmware.log"
+$networkLogFolderPath = '\\hus.fi\hussccmfs\Siirto\WilleS\PS\UpdateFirmware'
+$permanentFolderPath = 'C:\ProgramData\Manufacturer-Updates'
+$permanentScriptPath = Join-Path -Path $permanentFolderPath -ChildPath 'UpdateFirmware.ps1'
+$restartMarkerPath = Join-Path -Path $permanentFolderPath -ChildPath 'FirmwareRestartPending.json'
+$lastSuccessPath = Join-Path -Path $permanentFolderPath -ChildPath 'LastSuccess.txt'
+$biosPasswordPath = Join-Path -Path $permanentFolderPath -ChildPath 'bios.dat'
+$dellPasswordFolderPath = Join-Path -Path $permanentFolderPath -ChildPath 'DellPwd'
+$hpiaFolderPath = Join-Path -Path $permanentFolderPath -ChildPath 'HPIA'
+$hpWorkFolderPath = Join-Path -Path $permanentFolderPath -ChildPath 'HPIA-Work'
 $sourceScriptPath = $PSCommandPath
 
-# Only this line may contain the real password; the saved copy gets the placeholder back.
-$biosPassword = "<BIOS_PASSWORD>"
+# Only the $biosPassword line may contain the real password; the saved copy gets the placeholder back.
+# Single quotes: nothing in the password is expanded. Write a ' inside the password as ''.
+$biosPasswordPlaceholder = '<BIOS_PASSWORD>'
+$biosPassword = '<BIOS_PASSWORD>'
 
-$dellInstallerName = "DCU_M9H5F_WIN64_5.7.2_A00.exe"
-$hpInstallerName = "hp-hpia-5.3.4.exe"
-$dcuPath = Join-Path $env:SystemDrive "Program Files\Dell\CommandUpdate\dcu-cli.exe"
-$dcuMinimumVersion = [version]"5.7.2"
-$dellAutoSuspendBitLocker = "enable"   # "enable" = BIOS updates are installed on BitLocker machines (BitLocker stays
-                                       # suspended until the next restart). "disable" = DCU silently skips BIOS updates.
-$dellTransientCodes = @(6, 3003, 3004, 3005)   # DCU busy / another instance / service updating: retry later
-$enforceInstallerSignature = $true     # require a valid Authenticode signature from Dell / HP on the installers
+$dellInstallerName = 'DCU_M9H5F_WIN64_5.7.2_A00.exe'
+$hpInstallerName = 'hp-hpia-5.3.4.exe'
+$dcuPath = Join-Path -Path $env:SystemDrive -ChildPath 'Program Files\Dell\CommandUpdate\dcu-cli.exe'
+$dcuMinimumVersion = [version]'5.7.2'
+# 'enable' = BIOS updates are installed on BitLocker machines (BitLocker stays suspended until the next
+# restart). 'disable' = DCU silently skips BIOS updates.
+$dellAutoSuspendBitLocker = 'enable'
+# DCU busy / another instance / service updating: retry later.
+$dellTransientCodes = @(6, 3003, 3004, 3005)
+# Require a valid Authenticode signature from Dell / HP on the installers.
+$enforceInstallerSignature = $true
 
-$taskName = "ManufacturerFirmwareUpdates-30Day"        # name kept: updates still happen every 30 days
-$previousTaskName = "ManufacturerFirmwareUpdates-Weekly"
+# Task name kept: updates still happen every 30 days.
+$taskName = 'ManufacturerFirmwareUpdates-30Day'
+$previousTaskName = 'ManufacturerFirmwareUpdates-Weekly'
 $updateIntervalDays = 30
 
 $script:exitCode = 0
@@ -73,318 +92,765 @@ $script:passwordProvided = $false
 # ----------------------------------------------------------------------------------------------
 # Logging
 # ----------------------------------------------------------------------------------------------
+
+
 function Write-UpdateLog {
+    <#
+    .SYNOPSIS
+    Appends a timestamped line to the local update log.
+
+    .DESCRIPTION
+    All script output goes through this function; nothing is written to the console, because the
+    script normally runs as a SYSTEM scheduled task.
+
+    .PARAMETER Level
+    Severity of the entry: INFO, WARNING or ERROR.
+
+    .PARAMETER Message
+    The text to log.
+
+    .EXAMPLE
+    Write-UpdateLog -Level 'INFO' -Message 'Started.'
+    #>
+    [CmdletBinding()]
+    [OutputType([void])]
     param(
         [Parameter(Mandatory)]
-        [ValidateSet("INFO", "WARNING", "ERROR")]
-        [string]$Level,
+        [ValidateSet('INFO', 'WARNING', 'ERROR')]
+        [string]
+        $Level,
 
         [Parameter(Mandatory)]
-        [string]$Message
+        [ValidateNotNullOrEmpty()]
+        [string]
+        $Message
     )
 
-    $line = "{0} [{1}] {2}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $Level, $Message
-    Add-Content -LiteralPath $logPath -Value $line -Encoding UTF8 -ErrorAction Continue
+    $timestamp = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
+    $logLine = '{0} [{1}] {2}' -f $timestamp, $Level, $Message
+    Add-Content -LiteralPath $logPath -Value $logLine -Encoding 'UTF8' -ErrorAction 'Continue'
 }
 
+
 function Copy-UpdateLog {
+    <#
+    .SYNOPSIS
+    Copies the local log, vendor logs and HP reports to the network log share.
+
+    .DESCRIPTION
+    Does nothing when the run was not due. A missing share or a failed copy is logged as a warning
+    and never fails the run.
+
+    .EXAMPLE
+    Copy-UpdateLog
+    #>
+    [CmdletBinding()]
+    [OutputType([void])]
+    param()
+
     if ($script:skipLogCopy) {
         return
     }
 
     try {
-        if (-not (Test-Path -LiteralPath $networkLogFolder)) {
-            Write-UpdateLog -Level "WARNING" -Message "Network log folder is unavailable: $networkLogFolder"
+        if (-not (Test-Path -LiteralPath $networkLogFolderPath)) {
+            Write-UpdateLog -Level 'WARNING' -Message "Network log folder is unavailable: $networkLogFolderPath"
             return
         }
 
-        Write-UpdateLog -Level "INFO" -Message "Copying logs to $networkLogFolder"
-        Copy-Item -LiteralPath $logPath -Destination $networkLogFolder -Force -ErrorAction Stop
+        Write-UpdateLog -Level 'INFO' -Message "Copying logs to $networkLogFolderPath"
+        Copy-Item -LiteralPath $logPath -Destination $networkLogFolderPath -Force -ErrorAction 'Stop'
 
         # Vendor tool logs / reports written by this script (C:\Temp\<computer>-*)
-        $extraFiles = @(Get-ChildItem -LiteralPath $logFolder -File -Filter "$computerName-*" -ErrorAction SilentlyContinue |
-            Where-Object { $_.FullName -ne $logPath })
-        foreach ($extraFile in $extraFiles) {
-            Copy-Item -LiteralPath $extraFile.FullName -Destination $networkLogFolder -Force -ErrorAction Stop
+        $getVendorLogParameters = @{
+            LiteralPath = $logFolderPath
+            File        = $true
+            Filter      = "$computerName-*"
+            ErrorAction = 'SilentlyContinue'
+        }
+        $vendorLogFiles = Get-ChildItem @getVendorLogParameters | Where-Object { $_.FullName -ne $logPath }
+        foreach ($vendorLogFile in $vendorLogFiles) {
+            $copyVendorLogParameters = @{
+                LiteralPath = $vendorLogFile.FullName
+                Destination = $networkLogFolderPath
+                Force       = $true
+                ErrorAction = 'Stop'
+            }
+            Copy-Item @copyVendorLogParameters
         }
 
-        $hpReportFolder = Join-Path $hpWorkFolder "Report"
-        if (Test-Path -LiteralPath $hpReportFolder) {
-            $hpReportDestination = Join-Path $networkLogFolder "$computerName-HPIA-Report"
-            New-Item -ItemType Directory -Path $hpReportDestination -Force | Out-Null
-            Copy-Item -Path (Join-Path $hpReportFolder "*") -Destination $hpReportDestination -Recurse -Force -ErrorAction Stop
+        $hpReportFolderPath = Join-Path -Path $hpWorkFolderPath -ChildPath 'Report'
+        if (Test-Path -LiteralPath $hpReportFolderPath) {
+            $hpReportDestinationPath = Join-Path -Path $networkLogFolderPath -ChildPath "$computerName-HPIA-Report"
+            New-Item -ItemType 'Directory' -Path $hpReportDestinationPath -Force | Out-Null
+            $copyHpReportParameters = @{
+                Path        = Join-Path -Path $hpReportFolderPath -ChildPath '*'
+                Destination = $hpReportDestinationPath
+                Recurse     = $true
+                Force       = $true
+                ErrorAction = 'Stop'
+            }
+            Copy-Item @copyHpReportParameters
         }
 
-        Write-UpdateLog -Level "INFO" -Message "Log copy completed; this confirmation is recorded locally."
+        Write-UpdateLog -Level 'INFO' -Message 'Log copy completed; this confirmation is recorded locally.'
     }
     catch {
-        Write-UpdateLog -Level "WARNING" -Message "Log copy failed: $($_.Exception.Message)"
+        $errorRecord = $_
+        Write-UpdateLog -Level 'WARNING' -Message "Log copy failed: $($errorRecord.Exception.Message)"
     }
 }
 
 # ----------------------------------------------------------------------------------------------
 # Process helper (with timeout)
 # ----------------------------------------------------------------------------------------------
+
+
 function Invoke-NativeProcess {
+    <#
+    .SYNOPSIS
+    Runs an external program, waits for it with a timeout and checks its exit code.
+
+    .DESCRIPTION
+    Kills the whole process tree when the timeout expires. Throws when the exit code is not in
+    AllowedExitCodes; otherwise returns the exit code so the caller can act on it.
+
+    .PARAMETER FilePath
+    The program to run.
+
+    .PARAMETER ArgumentList
+    The complete command line arguments, as one string.
+
+    .PARAMETER Description
+    A short description used in log entries and error messages.
+
+    .PARAMETER AllowedExitCodes
+    Exit codes that count as success. Defaults to 0 only.
+
+    .PARAMETER TimeoutMinutes
+    How long to wait before the process tree is killed. Defaults to 60.
+
+    .EXAMPLE
+    Invoke-NativeProcess -FilePath $dcuPath -ArgumentList '/scan -silent' -Description 'Dell update scan'
+
+    .OUTPUTS
+    System.Int32
+    #>
+    [CmdletBinding()]
+    [OutputType([int])]
     param(
         [Parameter(Mandatory)]
-        [string]$FilePath,
+        [ValidateNotNullOrEmpty()]
+        [string]
+        $FilePath,
 
         [Parameter(Mandatory)]
-        [string]$ArgumentList,
+        [ValidateNotNullOrEmpty()]
+        [string]
+        $ArgumentList,
 
         [Parameter(Mandatory)]
-        [string]$Description,
+        [ValidateNotNullOrEmpty()]
+        [string]
+        $Description,
 
-        [int[]]$AllowedExitCodes = @(0),
+        [Parameter()]
+        [ValidateNotNullOrEmpty()]
+        [int[]]
+        $AllowedExitCodes = @(0),
 
-        [double]$TimeoutMinutes = 60
+        [Parameter()]
+        [ValidateRange(1, 1440)]
+        [double]
+        $TimeoutMinutes = 60
     )
 
-    Write-UpdateLog -Level "INFO" -Message "Starting: $Description"
-    $process = Start-Process -FilePath $FilePath -ArgumentList $ArgumentList -PassThru -NoNewWindow -ErrorAction Stop
-    $null = $process.Handle   # cache the handle so ExitCode stays readable after the process exits
+    Write-UpdateLog -Level 'INFO' -Message "Starting: $Description"
+    $startProcessParameters = @{
+        FilePath     = $FilePath
+        ArgumentList = $ArgumentList
+        PassThru     = $true
+        NoNewWindow  = $true
+        ErrorAction  = 'Stop'
+    }
+    $process = Start-Process @startProcessParameters
+    # Cache the handle so ExitCode stays readable after the process exits.
+    $null = $process.Handle
 
-    if (-not $process.WaitForExit([int]($TimeoutMinutes * 60 * 1000))) {
+    $timeoutMilliseconds = [int]($TimeoutMinutes * 60 * 1000)
+    if (-not $process.WaitForExit($timeoutMilliseconds)) {
         & taskkill.exe /PID $process.Id /T /F | Out-Null
         throw "$Description timed out after $TimeoutMinutes minutes and was stopped: $FilePath"
     }
     $process.WaitForExit()
 
-    $exitCode = $process.ExitCode
-    if ($exitCode -in $AllowedExitCodes) {
-        Write-UpdateLog -Level "INFO" -Message "$Description completed with exit code $exitCode"
-        return $exitCode
+    $processExitCode = $process.ExitCode
+    if ($processExitCode -in $AllowedExitCodes) {
+        Write-UpdateLog -Level 'INFO' -Message "$Description completed with exit code $processExitCode"
+        return $processExitCode
     }
 
-    throw "$Description failed with exit code ${exitCode}: $FilePath"
+    throw "$Description failed with exit code ${processExitCode}: $FilePath"
 }
 
 # ----------------------------------------------------------------------------------------------
 # Secrets, permissions, signatures
 # ----------------------------------------------------------------------------------------------
-# DPAPI LocalMachine scope: the SYSTEM task and an administrator can both decrypt it, a copy taken to
-# another computer cannot. The real protection is the folder ACL (SYSTEM + Administrators only).
-function Protect-Secret {
-    param([Parameter(Mandatory)][string]$PlainText)
 
-    $bytes = [System.Text.Encoding]::UTF8.GetBytes($PlainText)
-    $protectedBytes = [System.Security.Cryptography.ProtectedData]::Protect($bytes, $null, [System.Security.Cryptography.DataProtectionScope]::LocalMachine)
+
+function Protect-Secret {
+    <#
+    .SYNOPSIS
+    Encrypts a string with DPAPI (LocalMachine scope) and returns it as Base64.
+
+    .DESCRIPTION
+    The SYSTEM task and an administrator can both decrypt the result; a copy taken to another
+    computer cannot. The real protection is the folder ACL (SYSTEM + Administrators only).
+
+    .PARAMETER PlainText
+    The secret to encrypt.
+
+    .EXAMPLE
+    Protect-Secret -PlainText $biosPassword
+
+    .OUTPUTS
+    System.String
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
+        [string]
+        $PlainText
+    )
+
+    $plainBytes = [System.Text.Encoding]::UTF8.GetBytes($PlainText)
+    $protectionScope = [System.Security.Cryptography.DataProtectionScope]::LocalMachine
+    $protectedBytes = [System.Security.Cryptography.ProtectedData]::Protect($plainBytes, $null, $protectionScope)
     return [Convert]::ToBase64String($protectedBytes)
 }
 
+
 function Unprotect-Secret {
-    param([Parameter(Mandatory)][string]$ProtectedText)
+    <#
+    .SYNOPSIS
+    Decrypts a Base64 string produced by Protect-Secret.
+
+    .PARAMETER ProtectedText
+    The Base64 DPAPI blob to decrypt.
+
+    .EXAMPLE
+    Unprotect-Secret -ProtectedText (Get-Content -LiteralPath $biosPasswordPath -Raw)
+
+    .OUTPUTS
+    System.String
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
+        [string]
+        $ProtectedText
+    )
 
     $protectedBytes = [Convert]::FromBase64String($ProtectedText)
-    $bytes = [System.Security.Cryptography.ProtectedData]::Unprotect($protectedBytes, $null, [System.Security.Cryptography.DataProtectionScope]::LocalMachine)
-    return [System.Text.Encoding]::UTF8.GetString($bytes)
+    $protectionScope = [System.Security.Cryptography.DataProtectionScope]::LocalMachine
+    $plainBytes = [System.Security.Cryptography.ProtectedData]::Unprotect($protectedBytes, $null, $protectionScope)
+    return [System.Text.Encoding]::UTF8.GetString($plainBytes)
 }
 
-function Set-LockedFolderAcl {
-    param([Parameter(Mandatory)][string]$Path)
 
-    # SIDs instead of names so this works on localized Windows: S-1-5-18 = SYSTEM, S-1-5-32-544 = Administrators
-    & icacls.exe $Path /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" | Out-Null
+function Set-LockedFolderAcl {
+    <#
+    .SYNOPSIS
+    Removes inherited permissions from a folder and grants full control to SYSTEM and Administrators only.
+
+    .DESCRIPTION
+    Uses SIDs instead of names so this works on localized Windows:
+    S-1-5-18 = SYSTEM, S-1-5-32-544 = Administrators.
+
+    .PARAMETER Path
+    The folder to lock down.
+
+    .EXAMPLE
+    Set-LockedFolderAcl -Path 'C:\ProgramData\Manufacturer-Updates'
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    [OutputType([void])]
+    param(
+        [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
+        [string]
+        $Path
+    )
+
+    if (-not $PSCmdlet.ShouldProcess($Path, 'Restrict access to SYSTEM and Administrators')) {
+        return
+    }
+
+    & icacls.exe $Path /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
     if ($LASTEXITCODE -ne 0) {
         throw "Failed to restrict permissions on $Path (icacls exit code $LASTEXITCODE)."
     }
 }
 
+
 function Test-InstallerSignature {
+    <#
+    .SYNOPSIS
+    Throws unless an installer has a valid Authenticode signature from the expected signer.
+
+    .DESCRIPTION
+    Only logs a warning when $enforceInstallerSignature is turned off in the settings.
+
+    .PARAMETER Path
+    The installer to check.
+
+    .PARAMETER SignerPattern
+    A regular expression the signer certificate subject must match.
+
+    .EXAMPLE
+    Test-InstallerSignature -Path $dellInstallerPath -SignerPattern 'Dell'
+    #>
+    [CmdletBinding()]
+    [OutputType([void])]
     param(
         [Parameter(Mandatory)]
-        [string]$Path,
+        [ValidateNotNullOrEmpty()]
+        [string]
+        $Path,
 
         [Parameter(Mandatory)]
-        [string]$SignerPattern
+        [ValidateNotNullOrEmpty()]
+        [string]
+        $SignerPattern
     )
 
+    $installerName = Split-Path -Path $Path -Leaf
     if (-not $enforceInstallerSignature) {
-        Write-UpdateLog -Level "WARNING" -Message "Signature check skipped for $(Split-Path -Leaf $Path) (disabled in settings)."
+        Write-UpdateLog -Level 'WARNING' -Message (
+            "Signature check skipped for $installerName (disabled in settings)."
+        )
         return
     }
 
-    $signature = Get-AuthenticodeSignature -LiteralPath $Path -ErrorAction Stop
-    if ($signature.Status -ne "Valid" -or $signature.SignerCertificate.Subject -notmatch $SignerPattern) {
-        throw "Installer signature check failed for ${Path}: status '$($signature.Status)', signer '$($signature.SignerCertificate.Subject)'."
+    $signature = Get-AuthenticodeSignature -LiteralPath $Path -ErrorAction 'Stop'
+    $signerSubject = $signature.SignerCertificate.Subject
+    if ($signature.Status -ne 'Valid' -or $signerSubject -notmatch $SignerPattern) {
+        throw (
+            "Installer signature check failed for ${Path}: " +
+            "status '$($signature.Status)', signer '$signerSubject'."
+        )
     }
-    Write-UpdateLog -Level "INFO" -Message "Signature verified for $(Split-Path -Leaf $Path): $($signature.SignerCertificate.Subject)"
+    Write-UpdateLog -Level 'INFO' -Message "Signature verified for ${installerName}: $signerSubject"
 }
 
+
 function Resolve-InstallerPath {
+    <#
+    .SYNOPSIS
+    Finds a vendor installer in the permanent folder or next to the script.
+
+    .PARAMETER FileName
+    The installer's file name.
+
+    .PARAMETER Label
+    The product name used in the error message.
+
+    .EXAMPLE
+    Resolve-InstallerPath -FileName $hpInstallerName -Label 'HP Image Assistant'
+
+    .OUTPUTS
+    System.String
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
     param(
-        [Parameter(Mandatory)][string]$FileName,
-        [Parameter(Mandatory)][string]$Label
+        [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
+        [string]
+        $FileName,
+
+        [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
+        [string]
+        $Label
     )
 
-    $candidates = @(Join-Path $permanentFolder $FileName)
+    $candidatePaths = @(Join-Path -Path $permanentFolderPath -ChildPath $FileName)
     if ($PSScriptRoot) {
-        $candidates += Join-Path $PSScriptRoot $FileName
+        $candidatePaths += Join-Path -Path $PSScriptRoot -ChildPath $FileName
     }
-    foreach ($candidate in $candidates) {
-        if (Test-Path -LiteralPath $candidate -PathType Leaf) {
-            return $candidate
+    foreach ($candidatePath in $candidatePaths) {
+        if (Test-Path -LiteralPath $candidatePath -PathType 'Leaf') {
+            return $candidatePath
         }
     }
 
-    throw "$Label installer ($FileName) not found in $permanentFolder or next to the script."
+    throw "$Label installer ($FileName) not found in $permanentFolderPath or next to the script."
 }
+
 
 function Initialize-BiosPassword {
+    <#
+    .SYNOPSIS
+    Stores the BIOS password on a deployment run, or checks that a stored one exists.
+
+    .DESCRIPTION
+    When the script contains the real password, it is saved DPAPI-encrypted in the restricted folder
+    and the Dell encrypted-password cache is cleared so it is regenerated. Otherwise a stored password
+    must already exist.
+
+    .EXAMPLE
+    Initialize-BiosPassword
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    [OutputType([void])]
+    param()
+
     if ($script:passwordProvided) {
-        Set-Content -LiteralPath $biosPasswordPath -Value (Protect-Secret -PlainText $biosPassword) -Encoding ASCII -ErrorAction Stop
-        Remove-DellPasswordCache
-        Write-UpdateLog -Level "INFO" -Message "BIOS password stored (machine-bound DPAPI) in the restricted folder."
+        if ($PSCmdlet.ShouldProcess($biosPasswordPath, 'Store the BIOS password')) {
+            $setPasswordParameters = @{
+                LiteralPath = $biosPasswordPath
+                Value       = Protect-Secret -PlainText $biosPassword
+                Encoding    = 'ASCII'
+                ErrorAction = 'Stop'
+            }
+            Set-Content @setPasswordParameters
+            Remove-DellPasswordCache
+            Write-UpdateLog -Level 'INFO' -Message (
+                'BIOS password stored (machine-bound DPAPI) in the restricted folder.'
+            )
+        }
     }
-    elseif (-not (Test-Path -LiteralPath $biosPasswordPath -PathType Leaf)) {
-        throw "No stored BIOS password found ($biosPasswordPath). Run the deployment copy of the script (with the real password) once on this computer."
+    elseif (-not (Test-Path -LiteralPath $biosPasswordPath -PathType 'Leaf')) {
+        throw (
+            "No stored BIOS password found ($biosPasswordPath). " +
+            'Run the deployment copy of the script (with the real password) once on this computer.'
+        )
     }
 }
 
+
 function Get-BiosPassword {
-    $protectedText = (Get-Content -LiteralPath $biosPasswordPath -Raw -ErrorAction Stop).Trim()
+    <#
+    .SYNOPSIS
+    Returns the stored BIOS password in plain text.
+
+    .EXAMPLE
+    Get-BiosPassword
+
+    .OUTPUTS
+    System.String
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param()
+
+    $protectedText = (Get-Content -LiteralPath $biosPasswordPath -Raw -ErrorAction 'Stop').Trim()
     return Unprotect-Secret -ProtectedText $protectedText
 }
 
+
 function Remove-DellPasswordCache {
-    if (Test-Path -LiteralPath $dellPasswordDirectory) {
-        Remove-Item -LiteralPath $dellPasswordDirectory -Recurse -Force -ErrorAction Stop
-        Write-UpdateLog -Level "INFO" -Message "Removed cached Dell encrypted-password files."
+    <#
+    .SYNOPSIS
+    Deletes the cached Dell encrypted-password file and its key.
+
+    .EXAMPLE
+    Remove-DellPasswordCache
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    [OutputType([void])]
+    param()
+
+    if (-not (Test-Path -LiteralPath $dellPasswordFolderPath)) {
+        return
+    }
+
+    if ($PSCmdlet.ShouldProcess($dellPasswordFolderPath, 'Remove cached Dell encrypted-password files')) {
+        Remove-Item -LiteralPath $dellPasswordFolderPath -Recurse -Force -ErrorAction 'Stop'
+        Write-UpdateLog -Level 'INFO' -Message 'Removed cached Dell encrypted-password files.'
     }
 }
 
-# Generates the Dell encrypted-password file ONCE (inside the restricted folder) and reuses it on later runs,
-# so the plaintext BIOS password only appears on a command line when the file is created.
-function Get-DellEncryptedPasswordArguments {
-    $encryptedPasswordFile = Join-Path $dellPasswordDirectory "encryptedPassword.txt"
-    $keyFile = Join-Path $dellPasswordDirectory "encryptionKey.dat"
 
-    $cacheIsComplete = (Test-Path -LiteralPath $encryptedPasswordFile -PathType Leaf) -and (Test-Path -LiteralPath $keyFile -PathType Leaf)
+function Get-DellEncryptedPasswordArgument {
+    <#
+    .SYNOPSIS
+    Returns the dcu-cli arguments that pass the BIOS password as an encrypted-password file.
+
+    .DESCRIPTION
+    Generates the Dell encrypted-password file ONCE (inside the restricted folder) and reuses it on
+    later runs, so the plaintext BIOS password only appears on a command line when the file is
+    created. The encryption key is stored DPAPI-protected next to it.
+
+    .EXAMPLE
+    $applyArguments += Get-DellEncryptedPasswordArgument
+
+    .OUTPUTS
+    System.String
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param()
+
+    $encryptedPasswordFilePath = Join-Path -Path $dellPasswordFolderPath -ChildPath 'encryptedPassword.txt'
+    $keyFilePath = Join-Path -Path $dellPasswordFolderPath -ChildPath 'encryptionKey.dat'
+
+    $cacheIsComplete = (
+        (Test-Path -LiteralPath $encryptedPasswordFilePath -PathType 'Leaf') -and
+        (Test-Path -LiteralPath $keyFilePath -PathType 'Leaf')
+    )
     if (-not $cacheIsComplete) {
         Remove-DellPasswordCache
-        New-Item -ItemType Directory -Path $dellPasswordDirectory -Force | Out-Null
+        New-Item -ItemType 'Directory' -Path $dellPasswordFolderPath -Force | Out-Null
 
         $plainPassword = Get-BiosPassword
         if ($plainPassword.Contains('"')) {
-            throw "The BIOS password contains a double quote, which cannot be passed safely to dcu-cli."
+            throw 'The BIOS password contains a double quote, which cannot be passed safely to dcu-cli.'
         }
 
-        $newKey = "Aa1" + [Guid]::NewGuid().ToString("N").Substring(0, 16)
-        $generateArguments = "/generateEncryptedPassword -encryptionKey=`"$newKey`" -password=`"$plainPassword`" -outputPath=`"$dellPasswordDirectory`""
-        Invoke-NativeProcess -FilePath $dcuPath -ArgumentList $generateArguments -Description "Dell encrypted BIOS password generation" -TimeoutMinutes 10 | Out-Null
-        if (-not (Test-Path -LiteralPath $encryptedPasswordFile -PathType Leaf)) {
-            throw "Dell did not create the expected encrypted password file: $encryptedPasswordFile"
+        $newKey = 'Aa1' + [guid]::NewGuid().ToString('N').Substring(0, 16)
+        $generateArguments = (
+            '/generateEncryptedPassword -encryptionKey="{0}" -password="{1}" -outputPath="{2}"' -f
+            $newKey, $plainPassword, $dellPasswordFolderPath
+        )
+        $generateParameters = @{
+            FilePath       = $dcuPath
+            ArgumentList   = $generateArguments
+            Description    = 'Dell encrypted BIOS password generation'
+            TimeoutMinutes = 10
+        }
+        Invoke-NativeProcess @generateParameters | Out-Null
+        if (-not (Test-Path -LiteralPath $encryptedPasswordFilePath -PathType 'Leaf')) {
+            throw "Dell did not create the expected encrypted password file: $encryptedPasswordFilePath"
         }
 
-        Set-Content -LiteralPath $keyFile -Value (Protect-Secret -PlainText $newKey) -Encoding ASCII -ErrorAction Stop
+        $setKeyParameters = @{
+            LiteralPath = $keyFilePath
+            Value       = Protect-Secret -PlainText $newKey
+            Encoding    = 'ASCII'
+            ErrorAction = 'Stop'
+        }
+        Set-Content @setKeyParameters
     }
 
-    $key = Unprotect-Secret -ProtectedText ((Get-Content -LiteralPath $keyFile -Raw -ErrorAction Stop).Trim())
-    return " -encryptedPasswordFile=`"$encryptedPasswordFile`" -encryptionKey=`"$key`""
+    $protectedKey = (Get-Content -LiteralPath $keyFilePath -Raw -ErrorAction 'Stop').Trim()
+    $key = Unprotect-Secret -ProtectedText $protectedKey
+    return ' -encryptedPasswordFile="{0}" -encryptionKey="{1}"' -f $encryptedPasswordFilePath, $key
 }
 
 # ----------------------------------------------------------------------------------------------
 # Power / restart checks
 # ----------------------------------------------------------------------------------------------
+
+
 function Test-BiosUpdatePower {
-    $battery = Get-CimInstance -ClassName Win32_Battery -ErrorAction Stop
-    if (-not $battery) {
-        $chassisTypes = (Get-CimInstance -ClassName Win32_SystemEnclosure -ErrorAction Stop).ChassisTypes
+    <#
+    .SYNOPSIS
+    Returns $true when it is safe to install BIOS updates: AC power connected and battery at least 50%.
+
+    .DESCRIPTION
+    A non-portable system without a battery passes. A portable system whose battery or AC status
+    cannot be read fails, so the update is deferred.
+
+    .EXAMPLE
+    $powerReady = Test-BiosUpdatePower
+
+    .OUTPUTS
+    System.Boolean
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param()
+
+    $batteryInfo = Get-CimInstance -ClassName 'Win32_Battery' -ErrorAction 'Stop'
+    if (-not $batteryInfo) {
+        $chassisTypes = (Get-CimInstance -ClassName 'Win32_SystemEnclosure' -ErrorAction 'Stop').ChassisTypes
         $portableChassisTypes = @(8, 9, 10, 14, 30, 31, 32)
         if ($chassisTypes | Where-Object { $_ -in $portableChassisTypes }) {
-            Write-UpdateLog -Level "WARNING" -Message "BIOS update deferred: this is a portable system but its battery and AC status could not be read."
+            Write-UpdateLog -Level 'WARNING' -Message (
+                'BIOS update deferred: this is a portable system but its battery and AC status ' +
+                'could not be read.'
+            )
             return $false
         }
 
-        Write-UpdateLog -Level "INFO" -Message "No battery detected on a non-portable system; BIOS power check considered satisfied."
+        Write-UpdateLog -Level 'INFO' -Message (
+            'No battery detected on a non-portable system; BIOS power check considered satisfied.'
+        )
         return $true
     }
 
     try {
-        $batteryPowerStatus = @(Get-CimInstance -Namespace "root\wmi" -ClassName "BatteryStatus" -ErrorAction Stop)
+        $batteryStatusParameters = @{
+            Namespace   = 'root\wmi'
+            ClassName   = 'BatteryStatus'
+            ErrorAction = 'Stop'
+        }
+        $batteryPowerStatus = @(Get-CimInstance @batteryStatusParameters)
     }
     catch {
-        Write-UpdateLog -Level "WARNING" -Message "BIOS update deferred: unable to read AC power status. Details: $($_.Exception.Message)"
+        $errorRecord = $_
+        Write-UpdateLog -Level 'WARNING' -Message (
+            "BIOS update deferred: unable to read AC power status. Details: $($errorRecord.Exception.Message)"
+        )
         return $false
     }
 
     if (-not $batteryPowerStatus) {
-        Write-UpdateLog -Level "WARNING" -Message "BIOS update deferred: battery is present but AC power status is unavailable."
+        Write-UpdateLog -Level 'WARNING' -Message (
+            'BIOS update deferred: battery is present but AC power status is unavailable.'
+        )
         return $false
     }
 
-    $estimatedCharge = [int](($battery | Measure-Object -Property EstimatedChargeRemaining -Minimum).Minimum)
+    $minimumCharge = ($batteryInfo | Measure-Object -Property 'EstimatedChargeRemaining' -Minimum).Minimum
+    $estimatedCharge = [int]$minimumCharge
     $isPluggedIn = [bool]($batteryPowerStatus | Where-Object { $_.Active -and $_.PowerOnline })
     if (-not $isPluggedIn) {
-        Write-UpdateLog -Level "WARNING" -Message "BIOS update deferred: AC charger is not plugged in. Battery level: $estimatedCharge%."
+        Write-UpdateLog -Level 'WARNING' -Message (
+            "BIOS update deferred: AC charger is not plugged in. Battery level: $estimatedCharge%."
+        )
     }
     elseif ($estimatedCharge -lt 50) {
-        Write-UpdateLog -Level "WARNING" -Message "BIOS update deferred: battery level is $estimatedCharge%; at least 50% is required."
+        Write-UpdateLog -Level 'WARNING' -Message (
+            "BIOS update deferred: battery level is $estimatedCharge%; at least 50% is required."
+        )
     }
     else {
-        Write-UpdateLog -Level "INFO" -Message "BIOS power check satisfied: AC power connected and battery level is $estimatedCharge%."
+        Write-UpdateLog -Level 'INFO' -Message (
+            "BIOS power check satisfied: AC power connected and battery level is $estimatedCharge%."
+        )
     }
 
     return ($isPluggedIn -and $estimatedCharge -ge 50)
 }
 
+
 function Write-BitLockerStatus {
+    <#
+    .SYNOPSIS
+    Logs the BitLocker protection status of the system drive.
+
+    .EXAMPLE
+    Write-BitLockerStatus
+    #>
+    [CmdletBinding()]
+    [OutputType([void])]
+    param()
+
     try {
-        $volume = Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction Stop
-        Write-UpdateLog -Level "INFO" -Message "BitLocker on $($env:SystemDrive): protection $($volume.ProtectionStatus), volume status $($volume.VolumeStatus)."
-        if ($volume.VolumeStatus -ne "FullyDecrypted" -and $volume.ProtectionStatus -ne "On") {
-            Write-UpdateLog -Level "WARNING" -Message "BitLocker protection is not On. If a BIOS update was just installed it is suspended and only resumes after the restart."
+        $volume = Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction 'Stop'
+        Write-UpdateLog -Level 'INFO' -Message (
+            "BitLocker on $($env:SystemDrive): protection $($volume.ProtectionStatus), " +
+            "volume status $($volume.VolumeStatus)."
+        )
+        if ($volume.VolumeStatus -ne 'FullyDecrypted' -and $volume.ProtectionStatus -ne 'On') {
+            Write-UpdateLog -Level 'WARNING' -Message (
+                'BitLocker protection is not On. If a BIOS update was just installed it is suspended ' +
+                'and only resumes after the restart.'
+            )
         }
     }
     catch {
-        Write-UpdateLog -Level "INFO" -Message "BitLocker status could not be read: $($_.Exception.Message)"
+        $errorRecord = $_
+        Write-UpdateLog -Level 'INFO' -Message (
+            "BitLocker status could not be read: $($errorRecord.Exception.Message)"
+        )
     }
 }
 
+
 function Test-PendingRestart {
+    <#
+    .SYNOPSIS
+    Returns $true when a restart is pending; never restarts the computer.
+
+    .DESCRIPTION
+    Records a vendor restart request in the marker file, clears the marker once the computer has
+    restarted since it was written, and checks the Windows pending-restart registry indicators.
+
+    .PARAMETER VendorRestartRequired
+    The vendor tool reported in this run that a restart is required.
+
+    .EXAMPLE
+    Test-PendingRestart -VendorRestartRequired:$script:vendorRestartRequired
+
+    .OUTPUTS
+    System.Boolean
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
     param(
-        [bool]$VendorRestartRequired = $false
+        [Parameter()]
+        [switch]
+        $VendorRestartRequired
     )
 
     $windowsRestartPending = $false
     $persistedVendorRestart = $false
 
     if ($VendorRestartRequired) {
-        $marker = [pscustomobject]@{
-            RequestedAt = (Get-Date).ToUniversalTime().ToString("o")
+        $restartMarker = [PSCustomObject]@{
+            RequestedAt = (Get-Date).ToUniversalTime().ToString('o')
         }
-        $marker | ConvertTo-Json | Set-Content -LiteralPath $restartMarkerPath -Encoding UTF8 -ErrorAction Stop
+        $restartMarker |
+            ConvertTo-Json |
+            Set-Content -LiteralPath $restartMarkerPath -Encoding 'UTF8' -ErrorAction 'Stop'
     }
 
-    if (Test-Path -LiteralPath $restartMarkerPath -PathType Leaf) {
+    if (Test-Path -LiteralPath $restartMarkerPath -PathType 'Leaf') {
         try {
-            $markerData = Get-Content -LiteralPath $restartMarkerPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+            $markerData = Get-Content -LiteralPath $restartMarkerPath -Raw -ErrorAction 'Stop' |
+                ConvertFrom-Json -ErrorAction 'Stop'
             $requestedAtValue = $markerData.RequestedAt
-            if ($requestedAtValue -is [DateTime]) {
+            if ($requestedAtValue -is [datetime]) {
                 $restartRequestedAt = $requestedAtValue.ToUniversalTime()
             }
             else {
-                $restartRequestedAt = [DateTime]::Parse([string]$requestedAtValue, [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::RoundtripKind).ToUniversalTime()
+                $parsedRequestedAt = [datetime]::Parse(
+                    [string]$requestedAtValue,
+                    [cultureinfo]::InvariantCulture,
+                    [System.Globalization.DateTimeStyles]::RoundtripKind
+                )
+                $restartRequestedAt = $parsedRequestedAt.ToUniversalTime()
             }
-            $lastBootAt = (Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop).LastBootUpTime.ToUniversalTime()
+            $operatingSystem = Get-CimInstance -ClassName 'Win32_OperatingSystem' -ErrorAction 'Stop'
+            $lastBootAt = $operatingSystem.LastBootUpTime.ToUniversalTime()
             if ($restartRequestedAt -gt $lastBootAt) {
                 $persistedVendorRestart = $true
             }
             else {
-                Remove-Item -LiteralPath $restartMarkerPath -Force -ErrorAction Stop
-                Write-UpdateLog -Level "INFO" -Message "A system restart occurred after the recorded firmware update; cleared its pending-restart marker."
+                Remove-Item -LiteralPath $restartMarkerPath -Force -ErrorAction 'Stop'
+                Write-UpdateLog -Level 'INFO' -Message (
+                    'A system restart occurred after the recorded firmware update; ' +
+                    'cleared its pending-restart marker.'
+                )
             }
         }
         catch {
+            $errorRecord = $_
             $persistedVendorRestart = $true
-            Write-UpdateLog -Level "WARNING" -Message "Could not validate the saved firmware restart marker; treating a restart as pending. Details: $($_.Exception.Message)"
+            Write-UpdateLog -Level 'WARNING' -Message (
+                'Could not validate the saved firmware restart marker; treating a restart as pending. ' +
+                "Details: $($errorRecord.Exception.Message)"
+            )
         }
     }
 
-    $componentBased = Get-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending" -ErrorAction SilentlyContinue
-    $windowsUpdate = Get-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired" -ErrorAction SilentlyContinue
-    $pendingFileRename = (Get-ItemProperty -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager" -ErrorAction SilentlyContinue).PendingFileRenameOperations
+    $windowsUpdateKeyPath = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update'
+    $componentBasedPath = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending'
+    $windowsUpdatePath = Join-Path -Path $windowsUpdateKeyPath -ChildPath 'RebootRequired'
+    $sessionManagerPath = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager'
+
+    $componentBased = Get-ItemProperty -LiteralPath $componentBasedPath -ErrorAction 'SilentlyContinue'
+    $windowsUpdate = Get-ItemProperty -LiteralPath $windowsUpdatePath -ErrorAction 'SilentlyContinue'
+    $sessionManager = Get-ItemProperty -LiteralPath $sessionManagerPath -ErrorAction 'SilentlyContinue'
+    $pendingFileRename = $sessionManager.PendingFileRenameOperations
 
     if ($componentBased -or $windowsUpdate -or $pendingFileRename) {
         $windowsRestartPending = $true
@@ -394,21 +860,33 @@ function Test-PendingRestart {
 
     if ($pending) {
         $pendingSources = @()
-        if ($vendorRestartPending) { $pendingSources += "manufacturer update utility or saved firmware marker" }
-        if ($windowsRestartPending) { $pendingSources += "Windows pending-restart indicators" }
-        Write-UpdateLog -Level "WARNING" -Message "A restart is pending according to $($pendingSources -join ' and '). The computer was not restarted automatically."
+        if ($vendorRestartPending) {
+            $pendingSources += 'manufacturer update utility or saved firmware marker'
+        }
+        if ($windowsRestartPending) {
+            $pendingSources += 'Windows pending-restart indicators'
+        }
+        Write-UpdateLog -Level 'WARNING' -Message (
+            "A restart is pending according to $($pendingSources -join ' and '). " +
+            'The computer was not restarted automatically.'
+        )
         if ($vendorRestartPending) {
             if (Test-BiosUpdatePower) {
-                Write-UpdateLog -Level "INFO" -Message "AC power and battery requirements are satisfied for the pending firmware restart."
+                Write-UpdateLog -Level 'INFO' -Message (
+                    'AC power and battery requirements are satisfied for the pending firmware restart.'
+                )
             }
             else {
-                Write-UpdateLog -Level "WARNING" -Message "The pending firmware restart should wait until AC power is connected and battery charge is at least 50%."
+                Write-UpdateLog -Level 'WARNING' -Message (
+                    'The pending firmware restart should wait until AC power is connected and battery ' +
+                    'charge is at least 50%.'
+                )
             }
             Write-BitLockerStatus
         }
     }
     else {
-        Write-UpdateLog -Level "INFO" -Message "No pending restart detected."
+        Write-UpdateLog -Level 'INFO' -Message 'No pending restart detected.'
     }
 
     return $pending
@@ -417,113 +895,247 @@ function Test-PendingRestart {
 # ----------------------------------------------------------------------------------------------
 # Scheduling / deployment
 # ----------------------------------------------------------------------------------------------
+
+
 function Test-UpdateDue {
+    <#
+    .SYNOPSIS
+    Returns $true when updates should run now.
+
+    .DESCRIPTION
+    Always $true on a deployment run or with -Force. Otherwise $true when no successful run is
+    recorded, the record cannot be read, or the last success is at least $updateIntervalDays old.
+
+    .PARAMETER Force
+    Treat updates as due regardless of the last successful run.
+
+    .EXAMPLE
+    Test-UpdateDue -Force:$Force
+
+    .OUTPUTS
+    System.Boolean
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter()]
+        [switch]
+        $Force
+    )
+
     if ($Force -or $script:isDeploymentRun) {
         return $true
     }
 
-    if (-not (Test-Path -LiteralPath $lastSuccessPath -PathType Leaf)) {
+    if (-not (Test-Path -LiteralPath $lastSuccessPath -PathType 'Leaf')) {
         return $true
     }
 
     try {
-        $lastSuccess = [DateTime]::Parse((Get-Content -LiteralPath $lastSuccessPath -Raw -ErrorAction Stop).Trim(), [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::RoundtripKind).ToUniversalTime()
+        $lastSuccessText = (Get-Content -LiteralPath $lastSuccessPath -Raw -ErrorAction 'Stop').Trim()
+        $parsedLastSuccess = [datetime]::Parse(
+            $lastSuccessText,
+            [cultureinfo]::InvariantCulture,
+            [System.Globalization.DateTimeStyles]::RoundtripKind
+        )
+        $lastSuccess = $parsedLastSuccess.ToUniversalTime()
     }
     catch {
-        Write-UpdateLog -Level "WARNING" -Message "Could not read the last-success timestamp; treating updates as due. Details: $($_.Exception.Message)"
+        $errorRecord = $_
+        Write-UpdateLog -Level 'WARNING' -Message (
+            'Could not read the last-success timestamp; treating updates as due. ' +
+            "Details: $($errorRecord.Exception.Message)"
+        )
         return $true
     }
 
-    $ageDays = ([DateTime]::UtcNow - $lastSuccess).TotalDays
+    $ageDays = ([datetime]::UtcNow - $lastSuccess).TotalDays
     if ($ageDays -lt $updateIntervalDays) {
-        Write-UpdateLog -Level "INFO" -Message ("Not due: last successful run was {0:N1} days ago (interval {1} days)." -f $ageDays, $updateIntervalDays)
+        Write-UpdateLog -Level 'INFO' -Message (
+            'Not due: last successful run was {0:N1} days ago (interval {1} days).' -f
+            $ageDays, $updateIntervalDays
+        )
         return $false
     }
 
     return $true
 }
 
+
 function Install-PermanentFile {
+    <#
+    .SYNOPSIS
+    Prepares the restricted permanent folder and, on a deployment run, fills it.
+
+    .DESCRIPTION
+    Always creates and locks the permanent folder. On a deployment run it also saves a copy of this
+    script without the BIOS password and copies the installer for this computer's manufacturer.
+
+    .PARAMETER Vendor
+    The detected manufacturer: Dell or HP.
+
+    .EXAMPLE
+    Install-PermanentFile -Vendor 'Dell'
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    [OutputType([void])]
     param(
         [Parameter(Mandatory)]
-        [ValidateSet("Dell", "HP")]
-        [string]$Vendor
+        [ValidateSet('Dell', 'HP')]
+        [string]
+        $Vendor
     )
 
-    if (-not (Test-Path -LiteralPath $permanentFolder)) {
-        New-Item -ItemType Directory -Path $permanentFolder -Force | Out-Null
-        Write-UpdateLog -Level "INFO" -Message "Created permanent script folder: $permanentFolder"
+    if (-not $PSCmdlet.ShouldProcess($permanentFolderPath, 'Prepare the permanent update folder')) {
+        return
+    }
+
+    if (-not (Test-Path -LiteralPath $permanentFolderPath)) {
+        New-Item -ItemType 'Directory' -Path $permanentFolderPath -Force | Out-Null
+        Write-UpdateLog -Level 'INFO' -Message "Created permanent script folder: $permanentFolderPath"
     }
 
     # Lock the folder BEFORE anything sensitive is written into it.
-    Set-LockedFolderAcl -Path $permanentFolder
-    Write-UpdateLog -Level "INFO" -Message "Permissions on $permanentFolder restricted to SYSTEM and Administrators."
+    Set-LockedFolderAcl -Path $permanentFolderPath
+    Write-UpdateLog -Level 'INFO' -Message (
+        "Permissions on $permanentFolderPath restricted to SYSTEM and Administrators."
+    )
 
     if (-not $script:isDeploymentRun) {
         return
     }
 
     # Saved copy of this script: identical, except the real password is replaced by the placeholder.
-    $replacedLines = 0
-    $savedLines = foreach ($line in (Get-Content -LiteralPath $sourceScriptPath -Encoding UTF8 -ErrorAction Stop)) {
-        if ($line -match '^\s*\$biosPassword\s*=') {
-            $replacedLines++
-            '$biosPassword = "<BIOS_PASSWORD>"'
+    $placeholderLine = '$biosPassword = ''{0}''' -f $biosPasswordPlaceholder
+    $replacedLineCount = 0
+    $sourceLines = Get-Content -LiteralPath $sourceScriptPath -Encoding 'UTF8' -ErrorAction 'Stop'
+    $savedLines = foreach ($sourceLine in $sourceLines) {
+        if ($sourceLine -match '^\s*\$biosPassword\s*=') {
+            $replacedLineCount++
+            $placeholderLine
         }
         else {
-            $line
+            $sourceLine
         }
     }
-    if ($replacedLines -ne 1) {
-        throw "Could not create the password-free script copy: expected exactly one `$biosPassword assignment line, found $replacedLines."
+    if ($replacedLineCount -ne 1) {
+        throw (
+            'Could not create the password-free script copy: expected exactly one $biosPassword ' +
+            "assignment line, found $replacedLineCount."
+        )
     }
-    Set-Content -LiteralPath $permanentScript -Value $savedLines -Encoding UTF8 -ErrorAction Stop
-    Write-UpdateLog -Level "INFO" -Message "Saved script copy (without the BIOS password) to $permanentScript"
+    Set-Content -LiteralPath $permanentScriptPath -Value $savedLines -Encoding 'UTF8' -ErrorAction 'Stop'
+    Write-UpdateLog -Level 'INFO' -Message "Saved script copy (without the BIOS password) to $permanentScriptPath"
 
     # Only the installer for this computer's manufacturer is copied.
-    $installerName = if ($Vendor -eq "Dell") { $dellInstallerName } else { $hpInstallerName }
-    $installerSource = if ($PSScriptRoot) { Join-Path $PSScriptRoot $installerName } else { $null }
-    if ($installerSource -and (Test-Path -LiteralPath $installerSource -PathType Leaf)) {
-        Copy-Item -LiteralPath $installerSource -Destination $permanentFolder -Force -ErrorAction Stop
-        Write-UpdateLog -Level "INFO" -Message "Copied package file: $installerName"
+    $installerName = if ($Vendor -eq 'Dell') { $dellInstallerName } else { $hpInstallerName }
+    $installerSourcePath = $null
+    if ($PSScriptRoot) {
+        $installerSourcePath = Join-Path -Path $PSScriptRoot -ChildPath $installerName
+    }
+    if ($installerSourcePath -and (Test-Path -LiteralPath $installerSourcePath -PathType 'Leaf')) {
+        Copy-Item -LiteralPath $installerSourcePath -Destination $permanentFolderPath -Force -ErrorAction 'Stop'
+        Write-UpdateLog -Level 'INFO' -Message "Copied package file: $installerName"
     }
     else {
-        Write-UpdateLog -Level "WARNING" -Message "Package file $installerName was not found next to the script; it will only work if the vendor tool is already installed."
+        Write-UpdateLog -Level 'WARNING' -Message (
+            "Package file $installerName was not found next to the script; " +
+            'it will only work if the vendor tool is already installed.'
+        )
     }
 }
 
+
 function Register-RecurringTask {
+    <#
+    .SYNOPSIS
+    Registers the daily SYSTEM scheduled task that runs the saved script copy.
+
+    .DESCRIPTION
+    On a scheduled run the task is only re-created if it is missing. The previous weekly task is
+    removed when found.
+
+    .PARAMETER ScriptPath
+    The script the task runs.
+
+    .EXAMPLE
+    Register-RecurringTask -ScriptPath $permanentScriptPath
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    [OutputType([void])]
     param(
         [Parameter(Mandatory)]
-        [string]$ScriptPath
+        [ValidateNotNullOrEmpty()]
+        [string]
+        $ScriptPath
     )
 
-    if (-not $script:isDeploymentRun -and (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) {
+    $existingTask = Get-ScheduledTask -TaskName $taskName -ErrorAction 'SilentlyContinue'
+    if (-not $script:isDeploymentRun -and $existingTask) {
         return
     }
 
-    $taskAction = New-ScheduledTaskAction -Execute "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" `
-        -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$ScriptPath`""
-    $taskTrigger = New-ScheduledTaskTrigger -Daily -At "12:00" -RandomDelay (New-TimeSpan -Hours 2)
-    $taskSettings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
-        -RunOnlyIfNetworkAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 4) -MultipleInstances IgnoreNew
-    $taskPrincipal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
-
-    if (Get-ScheduledTask -TaskName $previousTaskName -ErrorAction SilentlyContinue) {
-        Unregister-ScheduledTask -TaskName $previousTaskName -Confirm:$false -ErrorAction Stop
-        Write-UpdateLog -Level "INFO" -Message "Removed previous 7-day scheduled task '$previousTaskName'."
+    if (-not $PSCmdlet.ShouldProcess($taskName, 'Register the scheduled task')) {
+        return
     }
 
-    Register-ScheduledTask -TaskName $taskName -Action $taskAction -Trigger $taskTrigger `
-        -Settings $taskSettings -Principal $taskPrincipal -Force -ErrorAction Stop | Out-Null
-    Write-UpdateLog -Level "INFO" -Message "Registered SYSTEM task '$taskName': checks daily, runs the updates when the last success is older than $updateIntervalDays days or an earlier run was deferred."
+    $powerShellPath = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
+    $taskArgument = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}"' -f $ScriptPath
+    $taskAction = New-ScheduledTaskAction -Execute $powerShellPath -Argument $taskArgument
+    $taskTrigger = New-ScheduledTaskTrigger -Daily -At '12:00' -RandomDelay (New-TimeSpan -Hours 2)
+    $taskSettingsParameters = @{
+        StartWhenAvailable         = $true
+        AllowStartIfOnBatteries    = $true
+        DontStopIfGoingOnBatteries = $true
+        RunOnlyIfNetworkAvailable  = $true
+        ExecutionTimeLimit         = (New-TimeSpan -Hours 4)
+        MultipleInstances          = 'IgnoreNew'
+    }
+    $taskSettings = New-ScheduledTaskSettingsSet @taskSettingsParameters
+    $taskPrincipal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType 'ServiceAccount' -RunLevel 'Highest'
+
+    if (Get-ScheduledTask -TaskName $previousTaskName -ErrorAction 'SilentlyContinue') {
+        Unregister-ScheduledTask -TaskName $previousTaskName -Confirm:$false -ErrorAction 'Stop'
+        Write-UpdateLog -Level 'INFO' -Message "Removed previous 7-day scheduled task '$previousTaskName'."
+    }
+
+    $registerTaskParameters = @{
+        TaskName    = $taskName
+        Action      = $taskAction
+        Trigger     = $taskTrigger
+        Settings    = $taskSettings
+        Principal   = $taskPrincipal
+        Force       = $true
+        ErrorAction = 'Stop'
+    }
+    Register-ScheduledTask @registerTaskParameters | Out-Null
+    Write-UpdateLog -Level 'INFO' -Message (
+        "Registered SYSTEM task '$taskName': checks daily, runs the updates when the last success is " +
+        "older than $updateIntervalDays days or an earlier run was deferred."
+    )
 }
 
 # ----------------------------------------------------------------------------------------------
 # Vendor helpers
 # ----------------------------------------------------------------------------------------------
+
+
 function Get-InstalledDcuVersion {
-    $versionText = (Get-Item -LiteralPath $dcuPath -ErrorAction Stop).VersionInfo.ProductVersion
+    <#
+    .SYNOPSIS
+    Returns the installed Dell Command | Update version.
+
+    .EXAMPLE
+    Get-InstalledDcuVersion
+
+    .OUTPUTS
+    System.Version
+    #>
+    [CmdletBinding()]
+    [OutputType([version])]
+    param()
+
+    $versionText = (Get-Item -LiteralPath $dcuPath -ErrorAction 'Stop').VersionInfo.ProductVersion
     $parsedVersion = $null
     if (-not [version]::TryParse($versionText, [ref]$parsedVersion)) {
         throw "Unable to determine the installed Dell Command Update version from '$versionText'."
@@ -531,15 +1143,36 @@ function Get-InstalledDcuVersion {
     return $parsedVersion
 }
 
+
 function Find-Hpia {
-    if (-not (Test-Path -LiteralPath $hpiaFolder)) {
+    <#
+    .SYNOPSIS
+    Returns the path of HPImageAssistant.exe under the HPIA folder, or $null when it is not there.
+
+    .EXAMPLE
+    Find-Hpia
+
+    .OUTPUTS
+    System.String
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param()
+
+    if (-not (Test-Path -LiteralPath $hpiaFolderPath)) {
         return $null
     }
 
-    $match = Get-ChildItem -LiteralPath $hpiaFolder -Filter "HPImageAssistant.exe" -File -Recurse -ErrorAction SilentlyContinue |
-        Select-Object -First 1
-    if ($match) {
-        return $match.FullName
+    $findHpiaParameters = @{
+        LiteralPath = $hpiaFolderPath
+        Filter      = 'HPImageAssistant.exe'
+        File        = $true
+        Recurse     = $true
+        ErrorAction = 'SilentlyContinue'
+    }
+    $hpiaExecutable = Get-ChildItem @findHpiaParameters | Select-Object -First 1
+    if ($hpiaExecutable) {
+        return $hpiaExecutable.FullName
     }
 
     return $null
@@ -549,42 +1182,47 @@ function Find-Hpia {
 # Main
 # ----------------------------------------------------------------------------------------------
 try {
-    if (-not (Test-Path -LiteralPath $logFolder)) {
-        New-Item -ItemType Directory -Path $logFolder -Force | Out-Null
+    if (-not (Test-Path -LiteralPath $logFolderPath)) {
+        New-Item -ItemType 'Directory' -Path $logFolderPath -Force | Out-Null
     }
     if ((Test-Path -LiteralPath $logPath) -and ((Get-Item -LiteralPath $logPath).Length -gt 5MB)) {
         Move-Item -LiteralPath $logPath -Destination "$logPath.old" -Force
     }
 
     # Deployment run = not started from the saved copy.
-    if ($sourceScriptPath -and (Test-Path -LiteralPath $sourceScriptPath -PathType Leaf)) {
-        $script:isDeploymentRun = ((Resolve-Path -LiteralPath $sourceScriptPath).Path -ne $permanentScript)
+    if ($sourceScriptPath -and (Test-Path -LiteralPath $sourceScriptPath -PathType 'Leaf')) {
+        $resolvedSourcePath = (Resolve-Path -LiteralPath $sourceScriptPath).Path
+        $script:isDeploymentRun = ($resolvedSourcePath -ne $permanentScriptPath)
     }
-    $script:passwordProvided = (-not [string]::IsNullOrWhiteSpace($biosPassword)) -and ($biosPassword -ne "<BIOS_PASSWORD>")
+    $script:passwordProvided = (
+        (-not [string]::IsNullOrWhiteSpace($biosPassword)) -and
+        ($biosPassword -ne $biosPasswordPlaceholder)
+    )
 
-    if (-not (Test-UpdateDue)) {
+    if (-not (Test-UpdateDue -Force:$Force)) {
         $script:skipLogCopy = $true
         return
     }
 
-    Write-UpdateLog -Level "INFO" -Message "UpdateFirmware started. Computer: $computerName. Run type: $(if ($script:isDeploymentRun) { 'deployment' } else { 'scheduled/saved copy' })"
+    $runType = if ($script:isDeploymentRun) { 'deployment' } else { 'scheduled/saved copy' }
+    Write-UpdateLog -Level 'INFO' -Message "UpdateFirmware started. Computer: $computerName. Run type: $runType"
 
     if ($script:isDeploymentRun -and -not $script:passwordProvided) {
-        throw "Replace the BIOS password placeholder before deploying this script."
+        throw 'Replace the BIOS password placeholder before deploying this script.'
     }
 
     # Detect the manufacturer first, so unsupported hardware gets no files and no scheduled task.
-    $manufacturer = (Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop).Manufacturer
+    $manufacturer = (Get-CimInstance -ClassName 'Win32_ComputerSystem' -ErrorAction 'Stop').Manufacturer
     if ([string]::IsNullOrWhiteSpace($manufacturer)) {
-        throw "Unable to determine the computer manufacturer."
+        throw 'Unable to determine the computer manufacturer.'
     }
-    Write-UpdateLog -Level "INFO" -Message "Detected manufacturer: $manufacturer"
+    Write-UpdateLog -Level 'INFO' -Message "Detected manufacturer: $manufacturer"
 
-    if ($manufacturer -like "*Dell*") {
-        $vendor = "Dell"
+    if ($manufacturer -like '*Dell*') {
+        $vendor = 'Dell'
     }
-    elseif ($manufacturer -like "HP*" -or $manufacturer -like "*Hewlett*") {
-        $vendor = "HP"
+    elseif ($manufacturer -like 'HP*' -or $manufacturer -like '*Hewlett*') {
+        $vendor = 'HP'
     }
     else {
         throw "Unsupported manufacturer '$manufacturer'."
@@ -592,57 +1230,84 @@ try {
 
     Install-PermanentFile -Vendor $vendor
     Initialize-BiosPassword
-    Register-RecurringTask -ScriptPath $permanentScript
+    Register-RecurringTask -ScriptPath $permanentScriptPath
 
     $powerReady = Test-BiosUpdatePower
 
-    if ($vendor -eq "Dell") {
-        $installDcu = -not (Test-Path -LiteralPath $dcuPath -PathType Leaf)
+    if ($vendor -eq 'Dell') {
+        $installDcu = -not (Test-Path -LiteralPath $dcuPath -PathType 'Leaf')
         if (-not $installDcu) {
             $installedDcuVersion = Get-InstalledDcuVersion
             if ($installedDcuVersion -lt $dcuMinimumVersion) {
-                Write-UpdateLog -Level "WARNING" -Message "Installed Dell Command Update version $installedDcuVersion is older than required $dcuMinimumVersion; attempting upgrade."
+                Write-UpdateLog -Level 'WARNING' -Message (
+                    "Installed Dell Command Update version $installedDcuVersion is older than required " +
+                    "$dcuMinimumVersion; attempting upgrade."
+                )
                 $installDcu = $true
             }
         }
 
         if ($installDcu) {
-            $dellInstaller = Resolve-InstallerPath -FileName $dellInstallerName -Label "Dell Command Update"
-            Test-InstallerSignature -Path $dellInstaller -SignerPattern "Dell"
-            Invoke-NativeProcess -FilePath $dellInstaller -ArgumentList "/s" -Description "Dell Command Update installation" -TimeoutMinutes 30 | Out-Null
+            $dellInstallerPath = Resolve-InstallerPath -FileName $dellInstallerName -Label 'Dell Command Update'
+            Test-InstallerSignature -Path $dellInstallerPath -SignerPattern 'Dell'
+            $dellInstallParameters = @{
+                FilePath       = $dellInstallerPath
+                ArgumentList   = '/s'
+                Description    = 'Dell Command Update installation'
+                TimeoutMinutes = 30
+            }
+            Invoke-NativeProcess @dellInstallParameters | Out-Null
         }
 
-        if (-not (Test-Path -LiteralPath $dcuPath -PathType Leaf)) {
+        if (-not (Test-Path -LiteralPath $dcuPath -PathType 'Leaf')) {
             throw "Dell Command Update was not found after installation: $dcuPath"
         }
         $installedDcuVersion = Get-InstalledDcuVersion
         if ($installedDcuVersion -lt $dcuMinimumVersion) {
-            throw "Dell Command Update $dcuMinimumVersion or newer is required for encrypted-password-file support. Detected: $installedDcuVersion"
+            throw (
+                "Dell Command Update $dcuMinimumVersion or newer is required for encrypted-password-file " +
+                "support. Detected: $installedDcuVersion"
+            )
         }
 
         # dcu-cli needs the Dell Client Management Service running.
-        Set-Service -Name "DellClientManagementService" -StartupType Manual -ErrorAction Stop
-        $dellService = Get-Service -Name "DellClientManagementService" -ErrorAction Stop
-        if ($dellService.Status -ne "Running") {
-            Start-Service -Name "DellClientManagementService" -ErrorAction Stop
-            $dellService.WaitForStatus("Running", [TimeSpan]::FromSeconds(60))
+        $dellServiceName = 'DellClientManagementService'
+        Set-Service -Name $dellServiceName -StartupType 'Manual' -ErrorAction 'Stop'
+        $dellService = Get-Service -Name $dellServiceName -ErrorAction 'Stop'
+        if ($dellService.Status -ne 'Running') {
+            Start-Service -Name $dellServiceName -ErrorAction 'Stop'
+            $dellService.WaitForStatus('Running', [timespan]::FromSeconds(60))
         }
-        Write-UpdateLog -Level "INFO" -Message "Dell Command Update is installed and its service is running."
+        Write-UpdateLog -Level 'INFO' -Message 'Dell Command Update is installed and its service is running.'
 
-        $dellScanLog = Join-Path $logFolder "$computerName-dcu-scan.log"
-        $dellScanReport = Join-Path $logFolder "$computerName-dcu-scan.xml"
-        $dellScanArguments = "/scan -silent -outputLog=`"$dellScanLog`" -report=`"$dellScanReport`""
-        $dellScanExitCode = Invoke-NativeProcess -FilePath $dcuPath -ArgumentList $dellScanArguments -Description "Dell update scan" `
-            -AllowedExitCodes (@(0, 1, 500) + $dellTransientCodes) -TimeoutMinutes 30
+        $dellScanLogPath = Join-Path -Path $logFolderPath -ChildPath "$computerName-dcu-scan.log"
+        $dellScanReportPath = Join-Path -Path $logFolderPath -ChildPath "$computerName-dcu-scan.xml"
+        $dellScanArguments = (
+            '/scan -silent -outputLog="{0}" -report="{1}"' -f
+            $dellScanLogPath, $dellScanReportPath
+        )
+        $dellScanParameters = @{
+            FilePath         = $dcuPath
+            ArgumentList     = $dellScanArguments
+            Description      = 'Dell update scan'
+            AllowedExitCodes = @(0, 1, 500) + $dellTransientCodes
+            TimeoutMinutes   = 30
+        }
+        $dellScanExitCode = Invoke-NativeProcess @dellScanParameters
 
         $dellSkipApply = $false
         if ($dellScanExitCode -in $dellTransientCodes) {
-            Write-UpdateLog -Level "WARNING" -Message "Dell Command Update is busy (scan exit code $dellScanExitCode); updates will be retried on the next scheduled run."
+            Write-UpdateLog -Level 'WARNING' -Message (
+                "Dell Command Update is busy (scan exit code $dellScanExitCode); " +
+                'updates will be retried on the next scheduled run.'
+            )
             $script:retryNeeded = $true
             $dellSkipApply = $true
         }
         elseif ($dellScanExitCode -eq 500) {
-            Write-UpdateLog -Level "INFO" -Message "Dell scan found no applicable updates; the system is up to date."
+            Write-UpdateLog -Level 'INFO' -Message (
+                'Dell scan found no applicable updates; the system is up to date.'
+            )
             $dellSkipApply = $true
         }
         elseif ($dellScanExitCode -eq 1) {
@@ -650,108 +1315,155 @@ try {
         }
 
         if ($dellSkipApply) {
-            # nothing to apply
+            # Nothing to apply.
         }
         elseif ($powerReady) {
-            $dellApplyLog = Join-Path $logFolder "$computerName-dcu-apply.log"
-            $applyArguments = "/applyUpdates -silent -reboot=disable -forceUpdate=enable -autoSuspendBitLocker=$dellAutoSuspendBitLocker -outputLog=`"$dellApplyLog`""
-            $applyArguments += Get-DellEncryptedPasswordArguments
-
-            $dellApplyExitCode = Invoke-NativeProcess -FilePath $dcuPath -ArgumentList $applyArguments -Description "Dell update application" `
-                -AllowedExitCodes (@(0, 1, 5, 500, 2500, 2501, 2502) + $dellTransientCodes) -TimeoutMinutes 120
+            $dellApplyLogPath = Join-Path -Path $logFolderPath -ChildPath "$computerName-dcu-apply.log"
+            $dellApplyArguments = (
+                '/applyUpdates -silent -reboot=disable -forceUpdate=enable ' +
+                ('-autoSuspendBitLocker={0} -outputLog="{1}"' -f $dellAutoSuspendBitLocker, $dellApplyLogPath) +
+                (Get-DellEncryptedPasswordArgument)
+            )
+            $dellApplyParameters = @{
+                FilePath         = $dcuPath
+                ArgumentList     = $dellApplyArguments
+                Description      = 'Dell update application'
+                AllowedExitCodes = @(0, 1, 5, 500, 2500, 2501, 2502) + $dellTransientCodes
+                TimeoutMinutes   = 120
+            }
+            $dellApplyExitCode = Invoke-NativeProcess @dellApplyParameters
 
             switch ($dellApplyExitCode) {
                 { $_ -eq 1 } {
                     $script:vendorRestartRequired = $true
                 }
                 { $_ -eq 5 } {
-                    Write-UpdateLog -Level "WARNING" -Message "Dell could not apply updates because a restart from an earlier operation is still pending; will retry after the restart."
+                    Write-UpdateLog -Level 'WARNING' -Message (
+                        'Dell could not apply updates because a restart from an earlier operation is still ' +
+                        'pending; will retry after the restart.'
+                    )
                     $script:vendorRestartRequired = $true
                     $script:retryNeeded = $true
                 }
                 { $_ -eq 500 } {
-                    Write-UpdateLog -Level "INFO" -Message "Dell reported no updates to apply."
+                    Write-UpdateLog -Level 'INFO' -Message 'Dell reported no updates to apply.'
                 }
                 { $_ -in $dellTransientCodes } {
-                    Write-UpdateLog -Level "WARNING" -Message "Dell Command Update is busy (apply exit code $_); updates will be retried on the next scheduled run."
+                    Write-UpdateLog -Level 'WARNING' -Message (
+                        "Dell Command Update is busy (apply exit code $_); " +
+                        'updates will be retried on the next scheduled run.'
+                    )
                     $script:retryNeeded = $true
                 }
                 { $_ -in 2500, 2501, 2502 } {
                     Remove-DellPasswordCache
-                    throw "Dell rejected the cached encrypted BIOS password (exit code $_). The cache was removed and will be regenerated on the next run."
+                    throw (
+                        "Dell rejected the cached encrypted BIOS password (exit code $_). " +
+                        'The cache was removed and will be regenerated on the next run.'
+                    )
                 }
             }
         }
         else {
-            Write-UpdateLog -Level "WARNING" -Message "Dell update application was skipped until AC power and battery conditions are satisfied."
+            Write-UpdateLog -Level 'WARNING' -Message (
+                'Dell update application was skipped until AC power and battery conditions are satisfied.'
+            )
             $script:retryNeeded = $true
         }
     }
     else {
         $hpiaPath = Find-Hpia
         if (-not $hpiaPath) {
-            $hpInstaller = Resolve-InstallerPath -FileName $hpInstallerName -Label "HP Image Assistant"
-            Test-InstallerSignature -Path $hpInstaller -SignerPattern "HP Inc|Hewlett-Packard"
+            $hpInstallerPath = Resolve-InstallerPath -FileName $hpInstallerName -Label 'HP Image Assistant'
+            Test-InstallerSignature -Path $hpInstallerPath -SignerPattern 'HP Inc|Hewlett-Packard'
 
             # Extract into the restricted folder (not C:\SWSetup, which regular users can normally write to).
-            New-Item -ItemType Directory -Path $hpiaFolder -Force | Out-Null
-            Invoke-NativeProcess -FilePath $hpInstaller -ArgumentList ('/s /e /f "{0}"' -f $hpiaFolder) -Description "HP Image Assistant installation" -TimeoutMinutes 30 | Out-Null
+            New-Item -ItemType 'Directory' -Path $hpiaFolderPath -Force | Out-Null
+            $hpInstallParameters = @{
+                FilePath       = $hpInstallerPath
+                ArgumentList   = '/s /e /f "{0}"' -f $hpiaFolderPath
+                Description    = 'HP Image Assistant installation'
+                TimeoutMinutes = 30
+            }
+            Invoke-NativeProcess @hpInstallParameters | Out-Null
 
             $hpiaPath = Find-Hpia
             if (-not $hpiaPath) {
-                throw "HP Image Assistant was not found after installation under: $hpiaFolder"
+                throw "HP Image Assistant was not found after installation under: $hpiaFolderPath"
             }
         }
 
-        Write-UpdateLog -Level "INFO" -Message "HP Image Assistant is installed: $hpiaPath"
+        Write-UpdateLog -Level 'INFO' -Message "HP Image Assistant is installed: $hpiaPath"
 
         if ($powerReady) {
-            $hpReportFolder = Join-Path $hpWorkFolder "Report"
-            $hpDownloadFolder = Join-Path $hpWorkFolder "SoftPaqs"
-            New-Item -ItemType Directory -Path $hpReportFolder -Force | Out-Null
-            New-Item -ItemType Directory -Path $hpDownloadFolder -Force | Out-Null
+            $hpReportFolderPath = Join-Path -Path $hpWorkFolderPath -ChildPath 'Report'
+            $hpDownloadFolderPath = Join-Path -Path $hpWorkFolderPath -ChildPath 'SoftPaqs'
+            New-Item -ItemType 'Directory' -Path $hpReportFolderPath -Force | Out-Null
+            New-Item -ItemType 'Directory' -Path $hpDownloadFolderPath -Force | Out-Null
 
-            $hpPasswordEnvironmentVariable = "HPIA_BIOS_PASSWORD"
-            $hpArguments = "/Operation:Analyze /Category:All /Selection:All /Action:Install /Silent /Noninteractive " +
-                "/ReportFolder:`"$hpReportFolder`" /SoftpaqDownloadFolder:`"$hpDownloadFolder`" /BIOSPwdEnv:$hpPasswordEnvironmentVariable"
+            $hpPasswordVariableName = 'HPIA_BIOS_PASSWORD'
+            $hpArguments = (
+                '/Operation:Analyze /Category:All /Selection:All /Action:Install /Silent /Noninteractive ' +
+                ('/ReportFolder:"{0}" ' -f $hpReportFolderPath) +
+                ('/SoftpaqDownloadFolder:"{0}" ' -f $hpDownloadFolderPath) +
+                "/BIOSPwdEnv:$hpPasswordVariableName"
+            )
 
-            $previousHpPassword = [Environment]::GetEnvironmentVariable($hpPasswordEnvironmentVariable, "Process")
-            [Environment]::SetEnvironmentVariable($hpPasswordEnvironmentVariable, (Get-BiosPassword), "Process")
+            $previousHpPassword = [Environment]::GetEnvironmentVariable($hpPasswordVariableName, 'Process')
+            [Environment]::SetEnvironmentVariable($hpPasswordVariableName, (Get-BiosPassword), 'Process')
             try {
-                $hpApplyExitCode = Invoke-NativeProcess -FilePath $hpiaPath -ArgumentList $hpArguments -Description "HP update application" `
-                    -AllowedExitCodes @(0, 256, 257, 3010) -TimeoutMinutes 120
+                $hpApplyParameters = @{
+                    FilePath         = $hpiaPath
+                    ArgumentList     = $hpArguments
+                    Description      = 'HP update application'
+                    AllowedExitCodes = @(0, 256, 257, 3010)
+                    TimeoutMinutes   = 120
+                }
+                $hpApplyExitCode = Invoke-NativeProcess @hpApplyParameters
             }
             finally {
-                [Environment]::SetEnvironmentVariable($hpPasswordEnvironmentVariable, $previousHpPassword, "Process")
+                [Environment]::SetEnvironmentVariable($hpPasswordVariableName, $previousHpPassword, 'Process')
             }
 
             if ($hpApplyExitCode -eq 3010) {
                 $script:vendorRestartRequired = $true
             }
             elseif ($hpApplyExitCode -in 256, 257) {
-                Write-UpdateLog -Level "INFO" -Message "HP Image Assistant reported no applicable recommendations (exit code $hpApplyExitCode); the system is up to date."
+                Write-UpdateLog -Level 'INFO' -Message (
+                    "HP Image Assistant reported no applicable recommendations (exit code $hpApplyExitCode); " +
+                    'the system is up to date.'
+                )
             }
         }
         else {
-            Write-UpdateLog -Level "WARNING" -Message "HP update application was skipped until AC power and battery conditions are satisfied."
+            Write-UpdateLog -Level 'WARNING' -Message (
+                'HP update application was skipped until AC power and battery conditions are satisfied.'
+            )
             $script:retryNeeded = $true
         }
     }
 
-    Test-PendingRestart -VendorRestartRequired $script:vendorRestartRequired | Out-Null
+    Test-PendingRestart -VendorRestartRequired:$script:vendorRestartRequired | Out-Null
 
     if ($script:retryNeeded) {
-        Write-UpdateLog -Level "WARNING" -Message "Updates were deferred; the next daily scheduled run will try again."
+        Write-UpdateLog -Level 'WARNING' -Message (
+            'Updates were deferred; the next daily scheduled run will try again.'
+        )
     }
     else {
-        Set-Content -LiteralPath $lastSuccessPath -Value ([DateTime]::UtcNow.ToString("o")) -Encoding ASCII -ErrorAction Stop
-        Write-UpdateLog -Level "INFO" -Message "Run recorded as successful; next updates are due in $updateIntervalDays days."
+        $lastSuccessText = [datetime]::UtcNow.ToString('o')
+        Set-Content -LiteralPath $lastSuccessPath -Value $lastSuccessText -Encoding 'ASCII' -ErrorAction 'Stop'
+        Write-UpdateLog -Level 'INFO' -Message (
+            "Run recorded as successful; next updates are due in $updateIntervalDays days."
+        )
     }
-    Write-UpdateLog -Level "INFO" -Message "UpdateFirmware completed. No automatic restart was initiated."
+    Write-UpdateLog -Level 'INFO' -Message 'UpdateFirmware completed. No automatic restart was initiated.'
 }
 catch {
+    $errorRecord = $_
     $script:exitCode = 1
-    Write-UpdateLog -Level "ERROR" -Message "$($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber))"
+    $errorLineNumber = $errorRecord.InvocationInfo.ScriptLineNumber
+    Write-UpdateLog -Level 'ERROR' -Message "$($errorRecord.Exception.Message) (script line $errorLineNumber)"
 }
 finally {
     Copy-UpdateLog

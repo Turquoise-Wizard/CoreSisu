@@ -1,0 +1,52 @@
+CRITICAL_UPDATE_TOAST_TEXT=Dla Twojego komputera jest dostępna co najmniej jedna krytyczna aktualizacja.
+CRITICAL_UPDATE_MESSAGE1_TEXT=Dla Twojego komputera są dostępne krytyczne aktualizacje. Lenovo zaleca zainstalowanie ich w tej chwili, aby zoptymalizować działanie komputera. Co najmniej jeden pakiet może spowodować ponowne uruchomienie komputera, dlatego przed kontynuowaniem zapisz swoją całą pracę.
+CRITICAL_UPDATE_MESSAGE2_TEXT=Czy możemy rozpoczynać instalowanie tych krytycznych aktualizacji?
+RESTART_UPDATE_MESSAGE1_TEXT =Dla Twojego urządzenia są dostępne aktualizacje. Lenovo zaleca zainstalowanie ich w tej chwili, aby zoptymalizować działanie komputera. Co najmniej jeden pakiet może spowodować ponowne uruchomienie komputera, dlatego przed kontynuowaniem zapisz swoją całą pracę.
+RESTART_UPDATE_MESSAGE2_TEXT =Czy możemy rozpoczynać instalowanie tych aktualizacji?
+NOTIFY_UPDATE_INSTALLED_TEXT=Zainstalowano aktualizacje
+NOTIFY_LEARN_MORE_TEXT=Kliknij ten komunikat, aby dowiedzieć się więcej.
+SHUTDOWN_UPDATE_MESSAGE_TEXT=Dla Twojego systemu są dostępne aktualizacje. Lenovo zaleca zainstalowanie ich w tej chwili, aby zoptymalizować działanie komputera. Co najmniej jeden pakiet może spowodować zamknięcie systemu, dlatego przed kontynuowaniem zapisz swoją całą pracę.
+NEW_NOTIFY_UPDATE_INSTALLED_TEXT= Program Lenovo Companion zainstalował aktualizacje! 
+NEW_NOTIFY_LEARN_MORE_TEXT= Kliknij tutaj, aby dowiedzieć się więcej.
+
+
+#Lenovo scheduled task critical popup MessageBox
+CRITICAL_MESSAGEBOX_TITLE=Możliwość wielokrotnego ponownego uruchomienia
+CRITICAL_MESSAGEBOX_CONTENT2=Lenovo zaleca zainstalowanie ich w celu optymalizacji działania komputera. Instalowanie poniższych aktualizacji może wymagać kilkakrotnego {0} komputera. Zalecamy zapisanie pracy w celu przygotowania się do zamknięcia systemu.
+CRITICAL_MESSAGEBOX_CONTENT3=Lenovo zaleca zainstalowanie ich w celu optymalizacji działania komputera. Instalowanie poniższych aktualizacji może wymagać kilkakrotnego uruchomienia komputera ponownie. Podczas instalowania aktualizacji nie wyłączaj systemu i nie odłączaj zasilania ani akcesoriów. Zalecamy zapisanie pracy w celu przygotowania się do wyłączenia systemu. Po zakończeniu wszystkich aktualizacji system zostanie automatycznie uruchomiony ponownie.
+Force_RebootSystem_MessageBox_Content=Komputer wkrótce uruchomi się ponownie z powodu aktualizacji. Zapisz wszystkie otwarte dokumenty, aby nie stracić swojej pracy. Uruchom ponownie natychmiast, klikając „Uruchom ponownie teraz”.
+Force_RebootSystem_WithMinutes=Ponowne uruchomienie za {0}
+REBOOT_NOW_TEXT=Uruchom ponownie teraz
+
+DontSuspendReminderText = WAŻNE: Nie przełączaj komputera w tryb uśpienia lub hibernacji ani nie zamykaj pokrywy komputera, ponieważ może to spowodować przerwanie aktualizacji i uszkodzenie systemu. 
+
+S_REBOOT=ponownie uruchomiony
+S_SHUTDOWN=zamknięty
+
+reboot_warning = OSTRZEŻENIE: Naciśnięcie przycisku „OK” spowoduje rozpoczęcie instalacji, co może wiązać się z koniecznością ponownego uruchomienia systemu.
+reboot_warning_defer_time=Naciśnięcie przycisku „Nie” spowoduje odłożenie aktualizacji o {0} min.
+reboot_warning_defer_limit=Twój administrator zezwala na odłożenie aktualizacji tylko {0} raz(y).
+reboot_warning_defer_attempts=Pozostało: {0} raz(y).
+reboot_warning_defer_confirmation=Czy chcesz kontynuować?
+reboot_warning_defer_force_reboot = OSTRZEŻENIE: Naciśnięcie przycisku „OK” spowoduje rozpoczęcie instalacji, co może wiązać się z koniecznością ponownego uruchomienia systemu.
+
+OK_TEXT=_OK
+OK_TEXT2=OK
+PAUSE_TEXT=_Wstrzymaj
+CONTINUE_TEXT=_Kontynuuj
+YES_TEXT=_Tak
+NO_TEXT=_Nie
+
+
+acc_close=Zamknij
+reboot_message=Nowe aktualizacje są gotowe do zainstalowania. Pozostaw urządzenie włączone i podłączone do zasilania.
+install_and_restart=Zainstaluj i uruchom ponownie
+reboot_warning_later_time=Naciśnięcie przycisku „Później” spowoduje odłożenie aktualizacji o {0} min.
+later_text=Później
+CANCEL_TEXT=Anuluj
+
+NEW_UPDATES_AVAILABLE_TITLE=Dostępne są nowe aktualizacje
+LEARN_MORE_TEXT=Informacje
+DISMISS_TEXT=Odrzuć
+﻿NEW_UPDATES_AVAILABLE_CONTENT=Dostępne są aktualizacje. Możesz je sprawdzić i zainstalować z poziomu strony Aktualizacja systemu.
+NEW_UPDATES_AVAILABLE_CONTENT=Dostępne są aktualizacje. Możesz je sprawdzić i zainstalować z poziomu strony Aktualizacja systemu.

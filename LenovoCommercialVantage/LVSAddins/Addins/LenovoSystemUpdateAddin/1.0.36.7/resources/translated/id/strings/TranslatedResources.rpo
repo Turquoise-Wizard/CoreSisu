@@ -1,0 +1,398 @@
+﻿###################################################################################
+# Lenovo System Update-3 Strings
+# Apr, 2007
+# English
+###################################################################################
+#
+# Translation notes
+#
+# 1. All lines beginning with the # character are comments.  Do not translate them.
+#    All remaining lines require translation.
+# 2. On translatable lines:
+#      a. The first word, up to the equal sign (=), is the string name used by the
+#        program.  Do not change it or the equal sign.
+#      b. The text following the equal sign needs to be translated.
+#      c. Translatable text may contain one or more substitution words.  These
+#         always begin with a { character followed by a digit (1-9) OR a string,
+#         and end with the } character. The substitution words should not be
+#         translated.
+#
+###################################################################################
+
+
+#######Special Comment Required by Translation Center######
+# NLS_MESSAGEFORMAT_NONE
+###########################################################
+
+
+#System Update GUI
+#SPLASH
+COPYRIGHT_LENOVO_TEXT=(c) Hak Cipta {LENOVO_TEXT} 2005-2015. Hak cipta dilindungi undang-undang.
+COPYRIGHT_IBM_TEXT=(c) Hak Cipta {IBM_CORPORATION_TEXT} 1996-2006. Hak cipta dilindungi undang-undang.
+LENOVO_TRADEMARK_TEXT={LENOVO_TEXT} dan {THINKVANTAGE_TEXT} adalah merek dagang {LENOVO_TEXT}.
+IBM_TRADEMARK_TEXT={IBM_TEXT} adalah merek dagang {IBM_CORPORATION_TEXT}.
+
+#HELP PANEL
+HELP_TEXT=Bantuan
+HELP_TOPICS_TEXT=_Topik Bantuan
+CONTEXT_HELP_TEXT=_Bantuan Konteks
+ABOUT_TEXT=_Tentang...
+
+#ABOUT
+VERSION_TEXT=Versi: {1}
+BUILD_DATE_TEXT=Tanggal pembuatan: {1}
+
+#NAVIGATION PANEL
+WELCOME_TEXT=Selamat datang
+NAVIGATION_GET_NEW_TEXT=Dapatkan pembaruan baru
+NAVIGATION_INSTALL_DEFERRED_TEXT=Instal pembaruan yang ditangguhkan
+ADVANCED_TEXT=Lanjutan
+NAVIGATION_SCHEDULE_UPDATES_TEXT=Jadwalkan pembaruan
+NAVIGATION_VIEW_HISTORY_TEXT=Lihat riwayat penginstalan
+NAVIGATION_RESTORE_HIDDEN_TEXT=Pulihkan pembaruan yang disembunyikan
+
+#WELCOME SCREEN
+NEXT_TEXT=_Berikutnya >
+CLICK_HERE_TO_LEARN_MORE_TEXT=Klik di sini untuk mempelajari selengkapnya.
+
+#SEARCHING FOR UPDATES PROGRESS SCREEN
+SEARCHING_FOR_UPDATES_TEXT=Mencari Pembaruan
+SEARCHING_FOR_UPDATES_HEADING_TEXT=Harap tunggu ketika {SYSTEM_UPDATE_TEXT} mencari pembaruan baru untuk sistem Anda.
+SEARCHING_AGENT_STEP_TEXT=Mencari pembaruan agen
+CONNECTING_TO_SERVER_STEP_TEXT=Menghubungkan ke {QUEST_SERVER_TEXT}
+DOWNLOADING_INFORMATION_STEP_TEXT=Mengunduh informasi paket
+PROCESSING_INFORMATION_STEP_TEXT=Memproses informasi paket
+PERCENT_COMPLETE_TEXT={1}% selesai
+BYTES_DOWNLOADED_TEXT=Anda telah mengunduh {1} dari {2}, tersisa {3}
+SEARCHING_TEXT=Mencari: {1}
+
+#USER INFORMATION SCREEN
+USER_INFORMATION_TEXT=Informasi pengguna
+USER_INFORMATION_HEADING_TEXT=Untuk menentukan pembaruan yang tersedia untuk sistem Anda, informasi berikut ini harus dikirim ke {QUEST_SERVER_TEXT}.
+MTM_TEXT=Model dan jenis mesin:
+OS_TEXT=Sistem operasi:
+OS_LANGUAGE_TEXT=Bahasa:
+DO_NOT_ASK_AGAIN_TEXT=_Jangan tanyakan lagi. Saya setuju untuk mengirimkan informasi ini setiap saat.
+USER_INFORMATION_DIR_TEXT=Klik tombol OK untuk mengirim informasi. Klik tombol Batal untuk membatalkan pencarian pembaruan.
+MTM_NOT_FOUND_TEXT=Tidak dapat menentukan model dan jenis mesin. Harap masukkan model dan jenis mesin sistem Anda.
+
+#UPDATES FOR YOUR SYSTEM SCREEN
+PICK_LIST_TEXT=Pembaruan Untuk Sistem Anda
+PICK_LIST_HEADING_TEXT=Pilih pembaruan yang akan diinstal, lalu klik Berikutnya untuk meninjau pilihan Anda.
+CRITICAL_TAB_TEXT=Pembaruan penting ({1})
+RECOMMENDED_TAB_TEXT=Pembaruan yang disarankan ({1})
+OPTIONAL_TAB_TEXT=Pembaruan opsional ({1})
+EXTRA_TAB_TEXT=Tambahan ({1})
+SELECT_ALL_TEXT=_Pilih semua
+EXPAND_ALL_TEXT=Perbesar semua
+COLLAPSE_ALL_TEXT=Perkecil semua
+MANUFACTURER_TEXT=Produsen: {1}
+DOWNLOAD_SIZE_TEXT=Ukuran unduhan: {1}
+SIZE_TEXT=Ruang disk yang diperlukan: {1}
+STATUS_TEXT=Status: {1}
+DEFERRED_TEXT=Ditangguhkan
+EXPIRED_TEXT=Kedaluwarsa
+NOT_SUPPORTED_TEXT=Tidak didukung
+DEFER_UPDATE_TEXT=Tangguhkan _penginstalan (unduh saja)
+VIEW_DETAILS_TEXT=Lihat detail
+HIDE_UPDATE_TEXT=Jangan tampilkan pembaruan ini
+VIEW_LICENSE_TEXT=Lihat lisensi
+COREQ_PANEL_TEXT={1} bergantung pada paket berikut:
+VIEW_URL_TEXT=Klik di sini untuk informasi lebih lanjut.
+SELECTED_UPDATES_TEXT=Total dipilih: {1} pembaruan, {2}
+BYTES_TEXT= {1} Byte
+KILOBYTES_TEXT= {1} KB
+MEGABYTES_TEXT= {1} MB
+GIGABYTES_TEXT= {1} GB
+CANNOT_UNCHECK_COREQ=Tidak dapat membatalkan pilihan Paket karena diperlukan oleh paket lain. 
+FIRST_UNCHECK_FOLLOWING_COREQ=Untuk membatalkan pilihan paket ini, Anda harus membatalkan pilihan paket berikut terlebih dahulu:
+NO_PREVIOUS_VERSION_TEXT=Versi sebelumnya tidak diinstal.
+INSTALLED_VERSION_TEXT=Versi yang Diinstal: {1}
+
+#LICENSE NOTICE
+LICENSE_NOTICE_TEXT=Pemberitahuan Lisensi
+LICENSE_NOTICE_HEADING1_TEXT=Untuk mengunduh atau menginstal pembaruan, Anda harus menyatakan bahwa Anda menerima ketentuan Pemberitahuan Lisensi di bawah ini.
+LICENSE_NOTICE_HEADING2_TEXT=Untuk mengatur {SYSTEM_UPDATE_TEXT} ke unduh pembaruan secara otomatis atau unduh dan instal pembaruan secara otomatis, Anda harus menyatakan bahwa Anda menerima ketentuan Pemberitahuan Lisensi di bawah ini. Paket yang memiliki lisensi paket tersendiri tidak akan diunduh secara otomatis atau diunduh dan diinstal secara otomatis.
+LICENSE_NOTICE_EXP_TEXT=Nyatakan dengan mengeklik tombol untuk menerima atau menolak ketentuan Pemberitahuan Lisensi di bawah ini.
+DO_NOT_SHOW_LICENSE_TEXT=Saya setuju terhadap Pemberitahuan Lisensi ini untuk semua paket di masa mendatang. _Jangan tampilkan Pemberitahuan Lisensi ini lagi.
+ACCEPT_TEXT=_Terima
+DECLINE_TEXT=_Tolak
+
+#REVIEW UPDATES SCREEN
+REVIEW_UPDATES_TEXT=Tinjau Pembaruan
+REVIEW_UPDATES_HEADING_TEXT=Tinjau pembaruan yang Anda pilih. Klik Unduh untuk mulai mengunduh dan menginstal pembaruan.
+REVIEW_DEFERRED_UPDATES_HEADING_TEXT=Tinjau pembaruan yang Anda pilih. Klik Instal untuk mulai menginstal pembaruan.
+REVIEW_CRITICAL_UPDATES_TEXT=Pembaruan penting
+REVIEW_RECOMMENDED_UPDATES_TEXT=Pembaruan yang disarankan
+REVIEW_OPTIONAL_UPDATES_TEXT=Pembaruan opsional
+NO_SELECTIONS_TEXT=Tidak ada yang dipilih.
+REMOVE_TEXT=_Hapus
+BACK_TEXT=< _Kembali
+DOWNLOAD_TEXT=_Unduh
+INSTALL_TEXT=_Instal
+
+#PACKAGE LICENSE SCREEN
+PACKAGE_LICENSE_TEXT=Lisensi Paket
+PACKAGE_LICENSE_HEADING_TEXT=Nyatakan dengan mengeklik tombol untuk menerima atau menolak ketentuan perjanjian lisensi di bawah ini.
+
+#DOWNLOADING AND INSTALLING PACKAGES SCREEN
+DOWNLOADING_AND_INSTALLING_TEXT=Mengunduh dan Menginstal Pembaruan
+DOWNLOADING_AND_INSTALLING_HEADING_TEXT=Harap tunggu selagi {SYSTEM_UPDATE_TEXT} mengunduh dan menginstal paket untuk sistem Anda.
+INSTALLING_HEADING_TEXT=Harap tunggu selagi {SYSTEM_UPDATE_TEXT} menginstal paket untuk sistem Anda.
+DOWNLOADING_STEP_TEXT=Mengunduh paket
+INSTALLING_NONE_STEP_TEXT=Menginstal paket
+INSTALLING_STEP_TEXT=Menginstal paket ({1} dari {2})
+OVERALL_PROGRESS_TEXT=Progres keseluruhan: {1}%
+INSTALLING_PACKAGE_TEXT=Menginstal: {1}
+
+#YOUR SYSTEM HAS BEEN UPDATED
+RESULTS_TEXT=Sistem Anda Telah Diperbarui
+RESULTS_HEADING_TEXT={SYSTEM_UPDATE_TEXT} telah selesai memperbarui sistem Anda.
+RESULTS_SESSION_TEXT=Hasil dari sesi ini:
+RESULTS_INSTALLED_TEXT={1} Paket berhasil diunduh dan diinstal
+RESULTS_INSTALLED_PLURAL_TEXT={1} Paket berhasil diunduh dan diinstal
+RESULTS_FAILED_TEXT={1} Paket tidak berhasil diinstal
+RESULTS_FAILED_PLURAL_TEXT={1} Paket tidak berhasil diinstal
+RESULTS_DEFERRED_TEXT={1} Paket ditangguhkan
+RESULTS_DEFERRED_PLURAL_TEXT={1} Paket ditangguhkan
+RESULTS_HIDDEN_TEXT={1} Paket disembunyikan
+RESULTS_HIDDEN_PLURAL_TEXT={1} Paket disembunyikan
+RESULTS_MANUALINSTALL_LINK_TEXT=Klik di sini untuk menginstal secara manual
+RESULTS_DOWNLOADFAILED_TEXT={1} Paket tidak terunduh
+RESULTS_DOWNLOADFAILED_PLURAL_TEXT={1} Paket tidak terunduh
+
+#UP TO DATE SCREEN
+UP_TO_DATE_TEXT=Sistem Anda Mutakhir
+UP_TO_DATE_HEADING_TEXT={SYSTEM_UPDATE_TEXT} telah menyelesaikan proses pembaruan.
+UP_TO_DATE_EXP_TEXT=Tidak ada paket yang sesuai untuk sistem Anda.
+
+#INTALL DEFERRED PACKAGES SCREEN
+INSTALL_DEFERRED_TEXT=Instal Pembaruan yang Ditangguhkan
+INSTALL_DEFERRED_NO_PACKAGES_TEXT=Tidak ada pembaruan yang ditangguhkan untuk diinstal.
+
+#HIDDEN PACKAGES LIST
+RESTORE_HIDDEN_TEXT=Pulihkan Pembaruan yang Disembunyikan
+RESTORE_UPDATES_HEADING_TEXT=Pilih pembaruan yang akan dipulihkan. Untuk mengunduh dan menginstal pembaruan yang dipulihkan, pilih "Dapatkan pembaruan baru" pada Panel Navigasi di sebelah kiri.
+HIDDEN_TEXT=Disembunyikan
+UNHIDE_TEXT=_Tampilkan
+RESTORE_HIDDEN_NO_PACKAGES_TEXT=Tidak ada pembaruan tersembunyi untuk dipulihkan.
+
+#SCHEDULE UPDATES
+SCHEDULE_UPDATES_TEXT=Jadwalkan Pembaruan
+SCHEDULE_UPDATES_HEADING_TEXT=Gunakan opsi berikut untuk mengonfigurasi Penjadwal {SYSTEM_UPDATE_TEXT}. Klik Simpan untuk menerapkan perubahan yang dibuat. Klik Atur Ulang untuk memulihkan pengaturan yang terakhir disimpan.
+ENABLE_SCHEDULER_TEXT=_Aktifkan pemeriksaan pembaruan bulanan
+SCHEDULER_PACKAGES_TYPE_TEXT=Pilih jenis paket:
+CRITICAL_UPDATES_TEXT=Pembaruan penting
+RECOMMENDED_UPDATES_TEXT=Pembaruan penting dan direkomendasikan
+ALL_UPDATES_TEXT=Semua Pembaruan
+FREQUENCY_TEXT=Frekuensi:
+WEEKLY_TEXT=Mingguan
+MONTHLY_TEXT=Bulanan
+RUN_ON_TEXT=Pilih hari:
+NONE_SELECTED_WEEKLY_TEXT=Pilih hari dalam seminggu
+NONE_SELECTED_MONTHLY_TEXT=Pilih hari
+SUNDAY_TEXT=Minggu
+MONDAY_TEXT=Senin
+TUESDAY_TEXT=Selasa
+WEDNESDAY_TEXT=Rabu
+THURSDAY_TEXT=Kamis
+FRIDAY_TEXT=Jumat
+SATURDAY_TEXT=Sabtu
+RUN_AT_TEXT=Jalankan pada:
+NO_HOUR_SELECTED_TEXT=Pilih waktu
+AM_TEXT=AM
+PM_TEXT=PM
+NOTIFICATION_TEXT=Preferensi pemberitahuan
+DOWNLOAD_AND_INSTALL_TEXT=_Unduh dan instal pembaruan secara otomatis.
+INCLUDE_REBOOT_UPDATES_TEXT=_Sertakan pembaruan yang akan memulai ulang sistem saya dan beri tahu saya sebelum memulai ulang.
+NOTIFY_TEXT=_Beri tahu saya saat pembaruan tersedia, tetapi jangan unduh atau instal pembaruan.
+DOWNLOAD_AND_NOTIFY_TEXT=Unduh pembaruan secara otomatis, tetapi jangan menginstalnya (beri tahu saya saat pembaruan siap diinstal).
+SAVE_TEXT=_Simpan
+RESET_TEXT=_Atur Ulang
+
+#HISTORY SCREEN
+HISTORY_TEXT=Riwayat Penginstalan
+HISTORY_HEADING_TEXT=Pembaruan berikut ini telah diinstal.
+NAME_TEXT=Nama
+HISTORY_VERSION_TEXT=Versi
+DATE_TEXT=Tanggal
+HISTORY_STATUS_TEXT=Status
+INSTALLED_TEXT=Terinstal
+INSTALL_FAILED_TEXT=Tidak terinstal
+HISTORY_NO_PACKAGES_TEXT=Tidak ada riwayat penginstalan untuk ditampilkan.
+DOWNLOAD_FAILED_TEXT=Tidak terunduh
+
+#MESSAGES
+STOP_SEARCH_UPDATES_MESSAGE=Anda yakin ingin berhenti mencari pembaruan?
+CANCEL_INSTALLATION_MESSAGE=Anda yakin ingin membatalkan penginstalan pembaruan?
+CANCEL_PAUSED_INSTALLATION_MESSAGE=Paket yang Anda pilih belum selesai diunduh. Apakah Anda ingin menyimpan sesi ini agar dapat melanjutkan pengunduhan di lain waktu?
+LAST_SAVED_INSTALLATION_MESSAGE=Pembaruan Sistem sebelumnya dijeda atau dihentikan. Anda ingin melanjutkan sesi sebelumnya?
+CANCEL_OPERATION_MESSAGE=Anda yakin ingin membatalkan operasi ini?
+CLOSE_APPLICATION_MESSAGE=Anda yakin ingin menutup {SYSTEM_UPDATE_TEXT}?
+DO_NOT_SHOW_MESSAGE_TEXT=_Jangan tanyakan ini lagi.
+REBOOT_BEFORE_INSTALL_MESSAGE=Salah satu atau beberapa paket yang Anda pilih untuk diinstal akan memulai ulang sistem Anda. Sebaiknya, simpan pekerjaan yang belum selesai. Anda ingin melanjutkan penginstalan sekarang?
+REBOOT_AFTER_INSTALL_MESSAGE=Salah satu atau beberapa paket yang saat ini diinstal tidak akan diterapkan sebelum sistem di-reboot. Anda ingin melakukan reboot sistem sekarang?
+DISK_SPACE_MESSAGE=Ruang disk tidak cukup untuk paket yang dipilih. Kurangi paket yang dipilih atau kosongkan ruang disk.
+PACKAGE_LICENSE_MESSAGE=Untuk memilih paket, Anda harus membaca perjanjian lisensi paket dan menyetujui ketentuannya. Nyatakan bahwa Anda telah membaca perjanjian lisensi dan menyetujui ketentuannya dengan mengeklik tombol Ya di bawah. Jika Anda mengeklik Tidak, Anda tidak akan diberi akses ke paket tersebut.
+OK_TEXT=_OK
+OK_TEXT2=OK
+PAUSE_TEXT=_Jeda
+CONTINUE_TEXT=_Lanjutkan
+YES_TEXT=_Ya
+NO_TEXT=_Tidak
+REDISTRIBUTABLE_REQUIRED_TEXT=Gagal menghubungkan ke server proksi. Instal paket berikut, lalu coba lagi.
+REDISTRIBUTABLE_REQUIRED2_TEXT=Anda dapat mengunduh dan menginstal perangkat lunak ini secara gratis dari situs web Microsoft.
+
+#DEFERRED UPDATES MESSAGES
+INVALID_UPDATES_MESSAGE=Semua paket yang berstatus "Tidak didukung" atau "Kedaluwarsa" akan otomatis terhapus dari tempat penyimpanan paket yang ditangguhkan.
+
+#SDK MESSAGES
+MSG_PREVIOUS_INSTANCE_RUNNING=Anda hanya dapat menjalankan satu instans {SYSTEM_UPDATE_TEXT} dalam satu waktu dan {SYSTEM_UPDATE_TEXT} sedang dijalankan.
+
+#HELLO MESSAGES
+MSG_UTS=Salinan {SYSTEM_UPDATE_TEXT} Anda perlu diperbarui. Klik {OK_TEXT2} untuk mulai memperbarui {SYSTEM_UPDATE_TEXT}.
+TXT_UTS_TITLE={SYSTEM_UPDATE_TEXT} sedang melakukan pembaruan mandiri
+HELLO_ERR_PROCESS=Terjadi kesalahan saat mengumpulkan informasi pengguna.
+
+#FILE DOWNLOADER MESSAGES
+MSG_ERR_CONNECT_HTTPS=Tidak dapat tersambung ke {PACKAGE_SERVER_TEXT}.
+MSG_ERR_NOT_ENGH_SPACE=Ruang disk tidak cukup untuk melakukan tugas saat ini.
+MSG_ERR_DOWNLOADING=Terjadi kesalahan saat mengunduh paket.
+MSG_ERR_INVALID_SERVER={PACKAGE_SERVER_TEXT} tidak valid. Hubungi {HELP_CENTER_TEXT}.
+
+#QUEST MESSAGES
+QUEST_DISABLED_MESSAGE={QUEST_SERVER_TEXT} saat ini tidak tersedia. Coba lagi nanti.
+QUEST_TEMP_UNAVAILABLE_MESSAGE={QUEST_SERVER_TEXT} untuk sementara tidak tersedia. Coba lagi setelah {1} jam {2} menit.
+QUEST_ERROR_RECEIVED_MESSAGE=Kesalahan {1} diterima dari {QUEST_SERVER_TEXT}. Hubungi {HELP_CENTER_TEXT}.
+QUEST_UNAVAILABLE_MESSAGE={QUEST_SERVER_TEXT} untuk sementara tidak tersedia. Coba lagi nanti.
+QUEST_NO_HTTPS_MESSAGE={QUEST_SERVER_TEXT} tidak valid. Hubungi {HELP_CENTER_TEXT}.
+CATALOG_NOT_FOUND_MESSAGE=Tidak ada paket yang sesuai untuk sistem Anda.
+CATALOG_ERROR_MESSAGE=Kesalahan terdeteksi pada katalog paket untuk sistem Anda di {QUEST_SERVER_TEXT}. Hubungi {HELP_CENTER_TEXT}.
+CATALOG_CRC_ERROR_MESSAGE=Katalog paket untuk sistem Anda saat ini sedang diperbarui di Server Pembaruan Sistem.  Coba lagi nanti.
+
+#ENVIRONMENT MANAGER MESSAGES
+REGISTRY_ERROR_MESSAGE=Terjadi masalah saat memuat pengaturan konfigurasi {SYSTEM_UPDATE_TEXT}. Harap tunggu ketika {SYSTEM_UPDATE_TEXT} dimulai ulang.
+REGISTRY_FAILURE_MESSAGE=Terjadi masalah saat memuat pengaturan konfigurasi {SYSTEM_UPDATE_TEXT}. Hubungi {HELP_CENTER_TEXT}.
+
+#CONNECTION SETTINGS MESSAGES
+MSG_ERR_CONNECT_PROXY_PASSWORD=Nama pengguna atau kata sandi Proksi salah.
+MSG_ERR_CONNECT_PROXY=Tidak dapat terhubung ke Server Proksi.
+MSG_ERR_CONNECT_SOCKS=Tidak dapat tersambung ke Server Socks.
+MSG_ERR_CONNECT_AUTOPROXY=Terjadi kesalahan saat mengevaluasi skrip konfigurasi otomatis.
+
+#UNC AUTHENTICATOR MESSAGES
+MSG_ERR_CONNECT_FAILURE=Tidak dapat terhubung ke Repositori Lokal.
+
+#LOCAL REPOSITORY INDEX PROCESSOR MESSAGES
+CORRUPTED_DATABASE_MESSAGE=Basis data repositori lokal tidak dapat ditemukan atau rusak.
+
+#BALLOON
+CMD_LINE_LIST=Pembaruan tersedia untuk diunduh.
+CMD_LINE_DOWNLOAD=Pembaruan siap diinstal.
+CMD_LINE_INSTALL=Pembaruan sudah terinstal.
+CMD_LINE_REBOOT=Pembaruan telah diinstal. Klik di sini untuk memulai ulang sistem.
+TRAY_ICON_LAUNCH=Buka {SYSTEM_UPDATE_TEXT}
+EXIT_TEXT=Keluar
+REBOOT_NOTIFICATION_TEXT=Pemberitahuan mulai ulang
+
+#INSTALLER MESSAGES
+DELETE_INSTALLDIR_MESSAGE=Beberapa file tidak dapat dihapus dari direktori {PRODUCT_NAME}. File-file ini berisi data dari pembaruan dan/atau log informasi yang diterapkan sebelumnya serta tidak diperlukan untuk peningkatan.  Anda ingin menghapus file yang tersisa?
+ERROR_INSTALLER=Terjadi kesalahan saat menghapus instalan versi yang ada. Melanjutkan penginstalan dapat menciptakan hasil yang tidak diharapkan. Anda dapat membatalkan penginstalan ini dan mencoba menghapus versi yang ada secara manual. Anda ingin melanjutkan penginstalan?
+UC_FOUND={UPDATE_CONNECTOR_TEXT} versi {IBM_TEXT} atau {PRODUCT_NAME} telah terdeteksi di sistem Anda. Agar penginstalan ini dapat dilanjutkan, Anda perlu menghapus instalan versi yang ada. Anda ingin menghapus instalan versi yang ada?
+INSTALL_CANCEL=Anda memilih untuk tidak menghapus instalan versi yang ada. Penginstalan tidak dapat dilanjutkan. Anda dapat menjalankan penginstalan ini lagi pada lain waktu.
+NO_FRAMEWORK={SYSTEM_UPDATE_TEXT} tidak dapat menemukan .NET Framework yang didukung.
+
+#TVT LIVE UPDATE
+MGS_PARAM_RETRIEVED=Cari program bernama {SYSTEM_UPDATE_TEXT} untuk pembaruan, tetapi file parameter yang diteruskan tidak valid atau tidak dapat ditemukan.
+
+#LOGIN SCREEN
+CS_DIALOG_TITLE=Login Proksi
+CS_DIALOG_HEADING=Agar dapat tersambung, diperlukan nama pengguna dan kata sandi. Lengkapi kolom di bawah ini untuk dengan informasi yang diperlukan untuk menyelesaikan login.
+UNC_DIALOG_TITLE=Login Repositori Lokal
+UNC_DIALOG_HEADING=Untuk tersambung ke Repositori Lokal, diperlukan nama pengguna dan kata sandi.
+DIALOG_USER=Nama pengguna:
+DIALOG_PSSWORD=Kata sandi:
+DIALOG_SAVE_PSSWORD=_Simpan kata sandi
+
+#BIOS CHECK FAILURE
+BIOS_CHECK_MESSAGE={SYSTEM_UPDATE_TEXT} mengalami kesalahan saat membaca informasi BIOS. Hubungi {HELP_CENTER_TEXT}.
+
+#EXTRAS TAB MESSAGES
+MSG_ERR_NO_BROWSER={SYSTEM_UPDATE_TEXT}tidak menemukan browser apa pun di komputer Anda.
+MSG_ERR_OPEN_URL={SYSTEM_UPDATE_TEXT} tidak dapat membuka URL.
+EXTRAS_TEXT=Tambahan
+EXTRAS_AD= - Jangan lupa klik tab Tambahan untuk melihat berbagai penawaran khusus yang disesuaikan dengan sistem Anda.
+
+#ACTIVE UPDATE
+AU_MESSAGE_HEAD_TEXT=Didukung oleh {SYSTEM_UPDATE_TEXT}
+AU_SU_CLOSE_MESSAGE=Tutup {SYSTEM_UPDATE_TEXT}, lalu coba lagi.
+AU_RETRY_TEXT=Coba Kembali
+AU_SCHEDULER_IS_RUNNING_MESSAGE=Pembaruan terjadwal sedang berlangsung. Tunggu pembaruan ini selesai sebelum melanjutkan.
+AU_HEAD_TEXT=Pembaruan sedang diunduh dan diinstal.
+AU_SEARCH_STEP_TEXT=Mencari pembaruan {TARGET_APP_TEXT}...
+AU_DOWNLOAD_STEP_TEXT=Mengunduh pembaruan {TARGET_APP_TEXT}...
+AU_INSTALL_STEP_TEXT=Menginstal pembaruan {TARGET_APP_TEXT}...
+AU_NO_MESSAGE=Versi {TARGET_APP_TEXT} Anda mutakhir. Saat ini, tidak ada pembaruan tambahan yang tersedia.
+AU_CLOSE_PROCESS_MESSAGE=Tutup {PROCESS_LIST_TEXT} sebelum melanjutkan pembaruan, lalu coba lagi.
+AU_INSTALLATION_IN_PROGRESS_MESSAGE={TARGET_APP_TEXT} sedang diinstal. Tunggu penginstalan ini selesai sebelum keluar.
+AU_REBOOT_BEFORE_INSTALL_MESSAGE=Tersedia pembaruan yang mungkin memulai ulang komputer Anda. Simpan pekerjaan Anda sebelum melanjutkan penginstalan. Untuk melanjutkan, klik Instal sekarang.
+AU_REBOOT_AFTER_INSTALL_MESSAGE=Mulai ulang komputer Anda untuk menerapkan pembaruan ini. Anda ingin memulai ulang komputer Anda sekarang?
+AU_INSTALL_NOW_TEXT=Instal sekarang
+AU_INSTALL_LATER_TEXT=Install nanti
+
+#WIN8 OOBE
+CRITICAL_UPDATE_TOAST_TEXT=Tersedia satu atau beberapa pembaruan penting untuk sistem Anda.
+CRITICAL_UPDATE_MESSAGE1_TEXT=Tersedia pembaruan penting untuk sistem Anda. Lenovo menyarankan agar Anda menginstalnya sekarang guna mengoptimalkan komputer Anda. Satu atau beberapa paket mungkin dapat memulai ulang sistem Anda, harap simpan pekerjaan yang belum selesai sebelum melanjutkan.
+CRITICAL_UPDATE_MESSAGE2_TEXT=Siap untuk menginstal pembaruan penting ini sekarang?
+RESTART_UPDATE_MESSAGE1_TEXT =Tersedia pembaruan untuk sistem Anda. Lenovo menyarankan agar Anda menginstalnya sekarang guna mengoptimalkan komputer Anda. Satu atau beberapa paket mungkin dapat memulai ulang sistem Anda, harap simpan pekerjaan yang belum selesai sebelum melanjutkan.
+RESTART_UPDATE_MESSAGE2_TEXT =Siap untuk menginstal pembaruan ini sekarang?
+NOTIFY_UPDATE_INSTALLED_TEXT=Pembaruan sudah terinstal
+NOTIFY_LEARN_MORE_TEXT=Pilih pesan ini untuk mempelajari lebih lanjut.
+SHUTDOWN_UPDATE_MESSAGE_TEXT=Tersedia pembaruan untuk sistem Anda. Lenovo menyarankan agar Anda menginstalnya sekarang guna mengoptimalkan komputer Anda. Satu atau beberapa paket mungkin dapat mematikan sistem Anda, harap simpan pekerjaan yang belum selesai sebelum melanjutkan.
+NEW_NOTIFY_UPDATE_INSTALLED_TEXT= Lenovo Companion menginstal pembaruan untuk Anda! 
+NEW_NOTIFY_LEARN_MORE_TEXT= Klik di sini untuk mempelajari selengkapnya.
+
+#Lenovo Offer Page
+LenovoOffer_YES=_Coba gratis.
+LenovoOffer_NO=_Tidak, terima kasih.
+LenovoOffer_DECLINE=_Jangan tampilkan penawaran ini lagi.
+
+#Lenovo Metrics
+LenovoMetrics_settings=_Pengaturan
+LenovoMetrics_statistics=Statistik penggunaan
+LenovoMetrics_content=_Kirim statistik penggunaan anonim ke Lenovo
+LenovoMetrics_statement=Aplikasi ini memungkinkan Anda mengirim statistik penggunaan opsional kepada Lenovo untuk membantu kami dalam meningkatkan perangkat lunak kami.
+LenovoMetrics_policy=Lihat kebijakan privasi
+
+
+#Lenovo scheduled task critical popup MessageBox
+CRITICAL_MESSAGEBOX_TITLE=Mungkin terjadi beberapa reboot
+CRITICAL_MESSAGEBOX_CONTENT2=Lenovo menyarankan agar Anda menginstal pembaruan ini sekarang guna mengoptimalkan komputer Anda. Harap diperhatikan, pembaruan berikut mungkin mengharuskan sistem untuk {0} lebih dari sekali. Sebaiknya, simpan pekerjaan Anda sebagai antisipasi terhadap pematian sistem.
+CRITICAL_MESSAGEBOX_CONTENT3=Lenovo menyarankan agar Anda menginstal pembaruan ini sekarang guna mengoptimalkan komputer Anda. Harap diperhatikan, pembaruan berikut mungkin mengharuskan sistem untuk di-reboot lebih dari sekali. Selama penginstalan pembaruan, harap jangan mematikan sistem, melepas sumber listrik, atau aksesori. Sebaiknya, simpan pekerjaan Anda untuk mengantisipasi pematian sistem, selain itu, perlu diperhatikan bahwa sistem Anda akan dimulai ulang secara otomatis saat semua pembaruan selesai.
+Force_RebootSystem_MessageBox_Content=Komputer akan segera dihidupkan ulang untuk menerapkan pembaruan. Simpan semua dokumen yang masih terbuka agar hasil kerja Anda tidak hilang. Langsung hidupkan ulang dengan mengeklik "Hidupkan Ulang Sekarang".
+Force_RebootSystem_WithMinutes=Menghidupkan ulang dalam {0}
+REBOOT_NOW_TEXT=Hidupkan Ulang Sekarang
+
+DontSuspendReminderText = PENTING: Jangan alihkan komputer ke mode tidur atau hibernasi, atau menutup komputer karena hal ini dapat merusak pembaruan dan merusak sistem Anda. 
+
+S_REBOOT=reboot
+S_SHUTDOWN=matikan
+
+reboot_warning = PERINGATAN: Menekan 'OK' akan memulai penginstalan dan mungkin memerlukan sistem untuk dimulai ulang.
+reboot_warning_defer_force_reboot = PERINGATAN: Menekan 'OK' akan memulai penginstalan dan mungkin memerlukan sistem untuk dimulai ulang.
+reboot_warning_defer_time=Menekan "Tidak" akan menunda pembaruan selama {0} menit.
+reboot_warning_defer_limit=Administrator Anda hanya mengizinkan {0} penundaan.
+reboot_warning_defer_attempts=Anda memiliki {0} penundaan tersisa.
+reboot_warning_defer_confirmation=Siap untuk melanjutkan?
+
+acc_close=Tutup
+reboot_message=Pembaruan baru siap diinstal. Biarkan perangkat Anda menyala dan terhubung ke colokan.
+install_and_restart=Instal dan mulai ulang
+reboot_warning_later_time=Menekan "Nanti" akan menunda pembaruan selama {0} menit.
+later_text=Nanti
+CANCEL_TEXT=Batalkan
+
+NEW_UPDATES_AVAILABLE_TITLE=Tersedia pembaruan baru
+LEARN_MORE_TEXT=Selengkapnya
+DISMISS_TEXT=Tutup
+NEW_UPDATES_AVAILABLE_CONTENT=Pembaruan tersedia. Anda dapat memeriksa dan menginstalnya di halaman Pembaruan sistem.

@@ -1,0 +1,269 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Addin name="LenovoSystemUpdateAddin" version="1.0.36.7" isRollback="false" secondaryServer="false" noSWFlags="false" armReady="false" prefer32Bit="false" runas="system">
+  <Contracts>
+    <Contract name="SystemOptimization.SystemUpdate" />
+  </Contracts>
+  <EventSubscriptions>
+    <EventSubscription event="RegistryChangeEvent" notifyMode="launchIfNotRunning" noDelay="false" adoptedNotifyPolicy="false">
+      <SubscriptionArgsJson><![CDATA[
+              {"Keys": [
+                {"FriendlyName":"RunOnceDisabled","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName": "RunOnce", "Is32BitView": false},
+                {"FriendlyName":"IsTurnOffSystemUpdate","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName": "page.systemUpdate", "Is32BitView": false},
+                {"FriendlyName":"DeferUpdateEnabled","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName": "DeferUpdateEnabled", "Is32BitView": false},
+                {"FriendlyName":"DeferUpdateEnabledLimit","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName": "DeferUpdateEnabled.Limit", "Is32BitView": false},
+                {"FriendlyName":"DeferUpdateEnabledTime","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName": "DeferUpdateEnabled.Time", "Is32BitView": false},
+                {"FriendlyName":"AutoUpdateScheduleDayOfWeek","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName": "AutoUpdateScheduleDayOfWeek", "Is32BitView": false},
+                {"FriendlyName":"AutoUpdateMonthlySchedule","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName": "AutoUpdateMonthlySchedule", "Is32BitView": false},
+                {"FriendlyName":"AutoUpdateMonthlyScheduleMonthAllMonths","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName": "AutoUpdateMonthlySchedule.month.AllMonths", "Is32BitView": false},
+                {"FriendlyName":"AutoUpdateMonthlyScheduleMonthJanuary","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName": "AutoUpdateMonthlySchedule.month.January", "Is32BitView": false},
+                {"FriendlyName":"AutoUpdateMonthlyScheduleMonthFebruary","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName": "AutoUpdateMonthlySchedule.month.February", "Is32BitView": false},
+                {"FriendlyName":"AutoUpdateMonthlyScheduleMonthMarch","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName": "AutoUpdateMonthlySchedule.month.March", "Is32BitView": false},
+                {"FriendlyName":"AutoUpdateMonthlyScheduleMonthApril","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName": "AutoUpdateMonthlySchedule.month.April", "Is32BitView": false},
+                {"FriendlyName":"AutoUpdateMonthlyScheduleMonthMay","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName": "AutoUpdateMonthlySchedule.month.May", "Is32BitView": false},
+                {"FriendlyName":"AutoUpdateMonthlyScheduleMonthJune","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName": "AutoUpdateMonthlySchedule.month.June", "Is32BitView": false},
+                {"FriendlyName":"AutoUpdateMonthlyScheduleMonthJuly","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName": "AutoUpdateMonthlySchedule.month.July", "Is32BitView": false},
+                {"FriendlyName":"AutoUpdateMonthlyScheduleMonthAugust","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName": "AutoUpdateMonthlySchedule.month.August", "Is32BitView": false},
+                {"FriendlyName":"AutoUpdateMonthlyScheduleMonthSeptember","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName": "AutoUpdateMonthlySchedule.month.September", "Is32BitView": false},
+                {"FriendlyName":"AutoUpdateMonthlyScheduleMonthOctober","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName": "AutoUpdateMonthlySchedule.month.October", "Is32BitView": false},
+                {"FriendlyName":"AutoUpdateMonthlyScheduleMonthNovember","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName": "AutoUpdateMonthlySchedule.month.November", "Is32BitView": false},
+                {"FriendlyName":"AutoUpdateMonthlyScheduleMonthDecember","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName": "AutoUpdateMonthlySchedule.month.December", "Is32BitView": false},				
+                {"FriendlyName":"AutoUpdateDailyScheduleDays","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName": "AutoUpdateDailySchedule.days", "Is32BitView": false},
+                {"FriendlyName":"AutoUpdateDailyScheduleFrequencyAllWeeks","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName": "AutoUpdateDailySchedule.frequency.AllWeeks", "Is32BitView": false},
+                {"FriendlyName":"AutoUpdateDailyScheduleFrequencyFirstWeek","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName": "AutoUpdateDailySchedule.frequency.FirstWeek", "Is32BitView": false},
+                {"FriendlyName":"AutoUpdateDailyScheduleFrequencySecondWeek","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName": "AutoUpdateDailySchedule.frequency.SecondWeek", "Is32BitView": false},
+                {"FriendlyName":"AutoUpdateDailyScheduleFrequencyThirdWeek","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName": "AutoUpdateDailySchedule.frequency.ThirdWeek", "Is32BitView": false},
+                {"FriendlyName":"AutoUpdateDailyScheduleFrequencyFourthWeek","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName": "AutoUpdateDailySchedule.frequency.FourthWeek", "Is32BitView": false},
+                {"FriendlyName":"AutoUpdateDailyScheduleFrequencyLastWeek","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName": "AutoUpdateDailySchedule.frequency.LastWeek", "Is32BitView": false},
+                {"FriendlyName":"AutoUpdateDailyScheduleDayOfWeekSunday","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName": "AutoUpdateDailySchedule.dayOfWeek.Sunday", "Is32BitView": false},
+                {"FriendlyName":"AutoUpdateDailyScheduleDayOfWeekMonday","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName": "AutoUpdateDailySchedule.dayOfWeek.Monday", "Is32BitView": false},
+                {"FriendlyName":"AutoUpdateDailyScheduleDayOfWeekTuesday","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName": "AutoUpdateDailySchedule.dayOfWeek.Tuesday", "Is32BitView": false},
+                {"FriendlyName":"AutoUpdateDailyScheduleDayOfWeekWednesday","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName": "AutoUpdateDailySchedule.dayOfWeek.Wednesday", "Is32BitView": false},
+                {"FriendlyName":"AutoUpdateDailyScheduleDayOfWeekThursday","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName": "AutoUpdateDailySchedule.dayOfWeek.Thursday", "Is32BitView": false},
+                {"FriendlyName":"AutoUpdateDailyScheduleDayOfWeekFriday","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName": "AutoUpdateDailySchedule.dayOfWeek.Friday", "Is32BitView": false},
+                {"FriendlyName":"AutoUpdateDailyScheduleDayOfWeekSaturday","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName": "AutoUpdateDailySchedule.dayOfWeek.Saturday", "Is32BitView": false},
+                {"FriendlyName":"AutoUpdateScheduleTime","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName": "AutoUpdateScheduleTime", "Is32BitView": false},
+                {"FriendlyName":"AutoUpdateEnabled","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName": "AutoUpdateEnabled", "Is32BitView": false},				
+                {"FriendlyName":"CriticalUpdateEnabled","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\E046963F.LenovoCompanion_k1h2ywk1493x8", "ValueName": "70E80D9F_37C7_4C93_8C68_3EB61E57D2EE", "Is32BitView": false},
+                {"FriendlyName":"RecommendedUpdateEnabled","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\E046963F.LenovoCompanion_k1h2ywk1493x8", "ValueName": "F939BA69-B60B-4095-8E8D-7A7D916E0B63", "Is32BitView": false},
+                {"FriendlyName":"SystemUpdateEnabled","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\E046963F.LenovoCompanion_k1h2ywk1493x8", "ValueName": "E40B12CE-C5DD-4571-BBC6-7EA5879A8472", "Is32BitView": false},
+                {"FriendlyName":"DisableRetryIfScheduledIsMissed","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName": "DisableRetryIfScheduledIsMissed", "Is32BitView": false},
+			 ]}
+          ]]></SubscriptionArgsJson>
+    </EventSubscription>
+    <EventSubscription event="SessionChangeEvent" notifyMode="launchIfNotRunning" noDelay="false" adoptedNotifyPolicy="false">
+      <SubscriptionArgsJson><![CDATA[
+            {"Triggers":["SessionLogon"]}
+          ]]></SubscriptionArgsJson>
+    </EventSubscription>
+    <EventSubscription event="DeviceChangeEvent" notifyMode="launchIfNotRunning" noDelay="false" adoptedNotifyPolicy="false">
+      <SubscriptionArgsJson><![CDATA[
+              {"Devices":[
+                {"FriendlyName":"LenovoUSBDevice","DeviceNamePattern":"VID_17EF&PID_.*","DeviceGuid":"a5dcbf10-6530-11d2-901f-00c04fb951ed","Triggers":["Arrival","RemoveComplete"]},
+              ]}
+          ]]></SubscriptionArgsJson>
+    </EventSubscription>
+  </EventSubscriptions>
+  <EventUnSubscriptions>
+    <EventSubscription event="RegistryChangeEvent" notifyMode="launchIfNotRunning" noDelay="false" adoptedNotifyPolicy="false">
+      <SubscriptionArgsJson><![CDATA[
+          {"Keys": [
+              {"FriendlyName":"ConsumerVantagePolicySetting","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\E046963F.LenovoCompanion_k1h2ywk1493x8", "Is32BitView": false},
+              {"FriendlyName":"CommercialVantagePolicySetting","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "Is32BitView": false},
+			  {"FriendlyName":"IsControlledByLDM","KeyPath": "HKLM\\SOFTWARE\\Lenovo\\UDC\\Plugins\\038831f0-10dc-4b50-86ac-b72aefce3f18", "ValueName": "SUOnLDM", "Is32BitView": false},
+          ]}
+        ]]></SubscriptionArgsJson>
+    </EventSubscription>
+  </EventUnSubscriptions>
+  <Settings>
+    <Setting key="ImController.Privilege.SkipSuspendTermination">1</Setting>
+    <Setting key="ClientItems"><![CDATA[[
+				{ "ClientId" : "Commercial", "AppName" : "Lenovo Commercial Vantage", "Type" : "Local" },
+				{ "ClientId" : "Consumer", "AppName" : "Lenovo Vantage", "Type" : "Local" },
+				{ "ClientId" : "Baiying", "AppName" : "联想百应", "Type" : "Local" },
+				{ "ClientId" : "Lenovo Device Manager", "AppName": "Lenovo Device Orchestration", "Type" : "Cloud" },
+				{ "ClientId" : "Gemini-EN", "AppName" : "Lenovo Device Management", "Type" : "Cloud" },
+				{ "ClientId" : "Gemini-CN", "AppName" : "联想设备管理平台", "Type" : "Cloud" },
+				{ "ClientId" : "Stellaris-EN", "AppName" : "Lenovo Vantage Fleet Management", "Type" : "Cloud" },
+				{ "ClientId" : "Stellaris-CN", "AppName" : "联想百应远程设备管理平台", "Type" : "Cloud" }
+			]]]></Setting>
+    <Setting key="AppNameRule"><![CDATA[{
+				"if": [
+					{
+						"and" : [
+							{ "!=" : [ { "var" : [ "UpdateTaskInfo" ] }, null ] },
+							{ "!=" : [ { "var" : [ "UpdateTaskInfo.AppName" ] }, null ] },
+							{ "!=" : [ { "var" : [ "UpdateTaskInfo.AppName" ] }, "" ] }
+						]
+					},
+					{ "var" : [ "UpdateTaskInfo.AppName" ] },
+					{
+						"and" : [
+							{ "InstalledApps.Any" : [ "E046963F.LenovoSettingsforEnterprise_k1h2ywk1493x8" ] },
+							{
+								"!" : [
+									{ "InstalledApps.Any" : [ "E046963F.LenovoCompanion_k1h2ywk1493x8", "E046963F.LenovoCompanionBeta_k1h2ywk1493x8" ] }
+								]
+							},
+							{
+								"!" : [
+									{
+										"InstalledApps.Any": [
+											"{8465B8DC-186B-4A1E-BFE2-AECE1E9BB001}_is1", 
+											"{8465B8DC-186B-4A1E-BFE2-AECE1E9BB5A9}_is1",
+											"{8465B8DC-186B-4A1E-BFE2-AECE1E9BB000}_is1", 
+											"{8465B8DC-186B-4A1E-BFE2-AECE1E9BB002}_is1"
+										]
+									}
+								]
+							}
+						]
+					},
+					"Lenovo Commercial Vantage",
+					{
+						"and" : [
+							{
+								"!" : [
+									{ "InstalledApps.Any" : "E046963F.LenovoSettingsforEnterprise_k1h2ywk1493x8" }
+								]
+							},
+							{ "InstalledApps.Any" : [ "E046963F.LenovoCompanion_k1h2ywk1493x8", "E046963F.LenovoCompanionBeta_k1h2ywk1493x8" ] },
+							{
+								"!" : [
+									{
+										"InstalledApps.Any": [
+											"{8465B8DC-186B-4A1E-BFE2-AECE1E9BB001}_is1", 
+											"{8465B8DC-186B-4A1E-BFE2-AECE1E9BB5A9}_is1",
+											"{8465B8DC-186B-4A1E-BFE2-AECE1E9BB000}_is1", 
+											"{8465B8DC-186B-4A1E-BFE2-AECE1E9BB002}_is1"
+										]
+									}
+								]
+							}
+						]
+					},
+					"Lenovo Vantage",
+					{
+						"and" : [
+							{
+								"!" : [
+									{ "InstalledApps.Any" : "E046963F.LenovoSettingsforEnterprise_k1h2ywk1493x8" }
+								]
+							},
+							{
+								"!" : [
+									{ "InstalledApps.Any" : [ "E046963F.LenovoCompanion_k1h2ywk1493x8", "E046963F.LenovoCompanionBeta_k1h2ywk1493x8" ] }
+								]
+							},
+							{
+								"InstalledApps.Any": [
+									"{8465B8DC-186B-4A1E-BFE2-AECE1E9BB001}_is1", 
+									"{8465B8DC-186B-4A1E-BFE2-AECE1E9BB5A9}_is1",
+									"{8465B8DC-186B-4A1E-BFE2-AECE1E9BB000}_is1", 
+									"{8465B8DC-186B-4A1E-BFE2-AECE1E9BB002}_is1"
+								]
+							}
+						]
+					},
+					"联想百应",
+					{
+						"==" : [
+							{ "var" : [ "PreloadTag" ] },
+							"Commercial"
+						]
+					},
+					{
+						"if" : [
+							{ "InstalledApps.Any" : [ "E046963F.LenovoSettingsforEnterprise_k1h2ywk1493x8" ] },
+							"Lenovo Commercial Vantage",
+							{
+								"InstalledApps.Any" : [ "E046963F.LenovoCompanion_k1h2ywk1493x8", "E046963F.LenovoCompanionBeta_k1h2ywk1493x8" ]
+							},
+							"Lenovo Vantage",
+							{
+								"InstalledApps.Any": [
+									"{8465B8DC-186B-4A1E-BFE2-AECE1E9BB001}_is1", 
+									"{8465B8DC-186B-4A1E-BFE2-AECE1E9BB5A9}_is1",
+									"{8465B8DC-186B-4A1E-BFE2-AECE1E9BB000}_is1", 
+									"{8465B8DC-186B-4A1E-BFE2-AECE1E9BB002}_is1"
+								]
+							},
+							"联想百应",
+							""
+						]
+					},
+					{
+						"==" : [
+							{ "var" : [ "PreloadTag" ] },
+							"Consumer"
+						]
+					},
+					{
+						"if" : [
+							{ "InstalledApps.Any" : [ "E046963F.LenovoCompanion_k1h2ywk1493x8", "E046963F.LenovoCompanionBeta_k1h2ywk1493x8" ] },
+							"Lenovo Vantage",
+							{
+								"InstalledApps.Any" : [ "E046963F.LenovoSettingsforEnterprise_k1h2ywk1493x8" ]
+							},
+							"Lenovo Commercial Vantage",
+							{
+								"InstalledApps.Any": [
+									"{8465B8DC-186B-4A1E-BFE2-AECE1E9BB001}_is1", 
+									"{8465B8DC-186B-4A1E-BFE2-AECE1E9BB5A9}_is1",
+									"{8465B8DC-186B-4A1E-BFE2-AECE1E9BB000}_is1", 
+									"{8465B8DC-186B-4A1E-BFE2-AECE1E9BB002}_is1"
+								]
+							},
+							"联想百应",
+							""
+						]
+					},
+					{
+						"==" : [
+							{ "var" : [ "PreloadTag" ] },
+							"Baiying"
+						]
+					},
+					{
+						"if" : [
+							{
+								"InstalledApps.Any": [
+									"{8465B8DC-186B-4A1E-BFE2-AECE1E9BB001}_is1", 
+									"{8465B8DC-186B-4A1E-BFE2-AECE1E9BB5A9}_is1",
+									"{8465B8DC-186B-4A1E-BFE2-AECE1E9BB000}_is1", 
+									"{8465B8DC-186B-4A1E-BFE2-AECE1E9BB002}_is1"
+								]
+							},
+							"联想百应",
+							{
+								"InstalledApps.Any" : [ "E046963F.LenovoCompanion_k1h2ywk1493x8", "E046963F.LenovoCompanionBeta_k1h2ywk1493x8" ]
+							},
+							"Lenovo Vantage",
+							{
+								"InstalledApps.Any" : [ "E046963F.LenovoSettingsforEnterprise_k1h2ywk1493x8" ]
+							},
+							"Lenovo Commercial Vantage",
+							""
+						]
+					},
+					{
+						"InstalledApps.Any" : [ "E046963F.LenovoCompanion_k1h2ywk1493x8", "E046963F.LenovoCompanionBeta_k1h2ywk1493x8" ]
+					},
+					"Lenovo Vantage",
+					{
+						"InstalledApps.Any" : [ "E046963F.LenovoSettingsforEnterprise_k1h2ywk1493x8" ]
+					},
+					"Lenovo Commercial Vantage",
+					{
+						"InstalledApps.Any": [
+							"{8465B8DC-186B-4A1E-BFE2-AECE1E9BB001}_is1", 
+							"{8465B8DC-186B-4A1E-BFE2-AECE1E9BB5A9}_is1",
+							"{8465B8DC-186B-4A1E-BFE2-AECE1E9BB000}_is1", 
+							"{8465B8DC-186B-4A1E-BFE2-AECE1E9BB002}_is1"
+						]
+					},
+					"联想百应",
+					""
+				]
+			}]]></Setting>
+  </Settings>
+<Signature xmlns="http://www.w3.org/2000/09/xmldsig#"><SignedInfo><CanonicalizationMethod Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315" /><SignatureMethod Algorithm="http://www.w3.org/2000/09/xmldsig#rsa-sha1" /><Reference URI=""><Transforms><Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature" /><Transform Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315" /></Transforms><DigestMethod Algorithm="http://www.w3.org/2000/09/xmldsig#sha1" /><DigestValue>UHSMybN9RAjOfAQyU5YV25JpdEs=</DigestValue></Reference></SignedInfo><SignatureValue>jrrOTwTMDb53LgoOw+ftRsU+pO1ky/Wiwafvget7XVqK5xvLZWN+5/j7bWiSN6o4VgK+9UEJa3Yot14oMgE3zKPfNACySHj7EvH5DdTlkvhYzk9GiR0JE+zxbHPyECVfIPP/bIMwxUexgZXBtVdRReNuar0lkvkBQkitiMQqEr+Rk/9q84GRHdcjFHuoB1zPza9XjRE71j8kRo6vxhZJ9k5CBI2sjkmxLZm+dZf+1heCGwHQ1octkL7yK4NFBX7ox8uPoMPcySRNAUgoqywnUHM6ePaKTuy4UO8PV5sRQ3uoai0qPXS+8L+LU+PHa5WnJSqndZExcYlrSKWz5wJbtQ==</SignatureValue><KeyInfo><X509Data><X509Certificate>MIIE9jCCA96gAwIBAgIQVxYYDbfUmJ3EoXCD3Pp1ZzANBgkqhkiG9w0BAQsFADB/MQswCQYDVQQGEwJVUzEdMBsGA1UEChMUU3ltYW50ZWMgQ29ycG9yYXRpb24xHzAdBgNVBAsTFlN5bWFudGVjIFRydXN0IE5ldHdvcmsxMDAuBgNVBAMTJ1N5bWFudGVjIENsYXNzIDMgU0hBMjU2IENvZGUgU2lnbmluZyBDQTAeFw0xNTAxMTMwMDAwMDBaFw0xODAxMTIyMzU5NTlaMF4xCzAJBgNVBAYTAlVTMRcwFQYDVQQIEw5Ob3J0aCBDYXJvbGluYTEUMBIGA1UEBxMLTW9ycmlzdmlsbGUxDzANBgNVBAoUBkxFTk9WTzEPMA0GA1UEAxQGTEVOT1ZPMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtwVWMufFrSa68v9h+qMIEPTNZrZcxPzdiOoDfdTuX4A51yhSpbcySu9MbeXsu4Zg8f29nQMYnYsxSVfAUpaed3Sjjnff2k6/WHpSfoGzf5oDWrzY3Nss64VrE2/C3FZ0XVlp/xRAOO51MyRQ14Pz0KVOggw4LXgjQ8Tyy379Fi9CiDdBLmSFBt2rDoGVPfiiu0XPg6H6r/jw4U3sQ2iw1eyFWXa+tKqHm4uJKvWzWZWd5Wsls4iWx5RhHgT7+O3fLRc1FPf8oXl5QdVer/1UHGHN4wRbEJDDJWKhCUCbpzLxCkd1FIxMPQgojbiz9TkBBLi35zYzhHeRABHm1DX/BQIDAQABo4IBjTCCAYkwCQYDVR0TBAIwADAOBgNVHQ8BAf8EBAMCB4AwKwYDVR0fBCQwIjAgoB6gHIYaaHR0cDovL3N2LnN5bWNiLmNvbS9zdi5jcmwwZgYDVR0gBF8wXTBbBgtghkgBhvhFAQcXAzBMMCMGCCsGAQUFBwIBFhdodHRwczovL2Quc3ltY2IuY29tL2NwczAlBggrBgEFBQcCAjAZDBdodHRwczovL2Quc3ltY2IuY29tL3JwYTATBgNVHSUEDDAKBggrBgEFBQcDAzBXBggrBgEFBQcBAQRLMEkwHwYIKwYBBQUHMAGGE2h0dHA6Ly9zdi5zeW1jZC5jb20wJgYIKwYBBQUHMAKGGmh0dHA6Ly9zdi5zeW1jYi5jb20vc3YuY3J0MB8GA1UdIwQYMBaAFJY7U/B5M5evfYPvLivMyreGHnJmMB0GA1UdDgQWBBRSMmHtmvK1hUveuxeoJ/Jwj5J18jARBglghkgBhvhCAQEEBAMCBBAwFgYKKwYBBAGCNwIBGwQIMAYBAQABAf8wDQYJKoZIhvcNAQELBQADggEBAHW49q6GgSXkLVnqgvw2Zpsz7mqr3TOb9OXM4KOnGQWUpfYnT/HaJbHOpH46LlgOwBd9hVyOI5ON6S0JSe6gcp49NZ2aoYvyIqq+k6xsr0QxVqHzPD0gOotwWBXKhg0+CMyxIuKYAjXNxvnzBqeAmyRbZoGvFdPeqbGpm+kvS+MeMTdy8gmXMZCj9f2KhDNjm2gYjKAVEeyodrs/LqrYsAMB4+ie099pA5++gBM892Z4DEREh14Y1Ydv/sLsAtOrkNeGlRgnoTklzFVqaHHm55T/c6VzHjKabNHb/t8Wt3psevQUnN4KqxyHrk1oQp8V3wzJNNum4tA4+Dc5w9uUgRc=</X509Certificate></X509Data></KeyInfo></Signature></Addin>

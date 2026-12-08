@@ -1,0 +1,14 @@
+﻿<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <BitmapImage x:Key="WarningIconSource" UriSource="warning.contrast-white.png"/>
+    <SolidColorBrush x:Key="TextBackgroundColor" Color="{x:Static SystemColors.WindowColor}"></SolidColorBrush>
+    <SolidColorBrush x:Key="TextForegroundColor" Color="{x:Static SystemColors.WindowTextColor}"></SolidColorBrush>
+    <SolidColorBrush x:Key="ButtomBackgroundColor" Color="{x:Static SystemColors.WindowTextColor}"></SolidColorBrush>
+    <SolidColorBrush x:Key="ButtomForegroundColor" Color="{x:Static SystemColors.WindowColor}"></SolidColorBrush>
+    <SolidColorBrush x:Key="ButtonHoverBackgroundColor" Color="{x:Static SystemColors.HighlightColor}"></SolidColorBrush>
+    <SolidColorBrush x:Key="ButtonHoverForegroundColor" Color="{x:Static SystemColors.WindowColor}"></SolidColorBrush>
+    <SolidColorBrush x:Key="PrimaryButtonTextColor"  Color="{x:Static SystemColors.ControlTextColor}"></SolidColorBrush>
+    <SolidColorBrush x:Key="SecondaryButtonTextColor" Color="{x:Static SystemColors.ControlTextColor}"></SolidColorBrush>
+    <Color x:Key="BorderColor">#000000</Color>
+</ResourceDictionary>

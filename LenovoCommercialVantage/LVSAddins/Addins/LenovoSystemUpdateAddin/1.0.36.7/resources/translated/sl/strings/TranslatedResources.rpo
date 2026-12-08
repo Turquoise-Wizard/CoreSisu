@@ -1,0 +1,54 @@
+CRITICAL_UPDATE_TOAST_TEXT=Za vaš sistem je na voljo ena ali več nujnih posodobitev.
+CRITICAL_UPDATE_MESSAGE1_TEXT=Za vaš sistem so na voljo nujne posodobitve. Lenovo priporoča, da jih namestite zdaj in tako optimizirate računalnik. Eden ali več paketov bo morda znova zagnal sistem, zato pred nadaljevanjem shranite vse odprte datoteke.
+CRITICAL_UPDATE_MESSAGE2_TEXT=Ali ste pripravljeni za namestitev teh nujnih posodobitev?
+RESTART_UPDATE_MESSAGE1_TEXT =Za vaš sistem so na voljo posodobitve. Lenovo priporoča, da jih namestite zdaj in tako optimizirate računalnik. Eden ali več paketov bo morda znova zagnal sistem, zato pred nadaljevanjem shranite vse odprte datoteke.
+RESTART_UPDATE_MESSAGE2_TEXT =Ali ste pripravljeni za namestitev teh posodobitev?
+NOTIFY_UPDATE_INSTALLED_TEXT= Posodobitve so bile nameščene
+NOTIFY_LEARN_MORE_TEXT= Če želite več informacij, izberite to sporočilo.
+NOTIFY_UPDATE_INSTALLED_TEXT=Posodobitve so bile nameščene
+NOTIFY_LEARN_MORE_TEXT=Če želite več informacij, izberite to sporočilo.
+SHUTDOWN_UPDATE_MESSAGE_TEXT=Za vaš sistem so na voljo posodobitve. Lenovo priporoča, da jih namestite zdaj in tako optimizirate računalnik. Eden ali več paketov bo morda zaustavil sistem, zato pred nadaljevanjem shranite vse odprte datoteke.
+NEW_NOTIFY_UPDATE_INSTALLED_TEXT= Program Lenovo Companion je namestil posodobitve! 
+NEW_NOTIFY_LEARN_MORE_TEXT= Kliknite tukaj, če želite izvedeti več.
+
+
+#Lenovo scheduled task critical popup MessageBox
+CRITICAL_MESSAGEBOX_TITLE=Možnih je več vnovičnih zagonov
+CRITICAL_MESSAGEBOX_CONTENT2=Lenovo priporoča, da te posodobitve namestite zdaj in tako optimizirate računalnik. Upoštevajte, da se lahko sistem zaradi naslednjih posodobitev večkrat {0}. Priporočamo, da shranite delo in sistem pripravite na zaustavitev.
+CRITICAL_MESSAGEBOX_CONTENT3=Lenovo priporoča, da te posodobitve namestite zdaj in tako optimizirate računalnik. Upoštevajte, da se lahko sistem zaradi naslednjih posodobitev večkrat znova zažene. Med namestitvijo posodobitev ne izklopite sistema oziroma ne odstranite vira napajanja in dodatne opreme. Priporočamo, da v pripravi na zaustavitev sistema shranite delo in upoštevate, da se bo sistem ob zaključku vseh posodobitev samodejno ponovno zagnal.
+Force_RebootSystem_MessageBox_Content=Računalnik se bo zaradi posodobitev kmalu znova zagnal. Shranite vse odprte dokumente, da ne izgubite dela. Takoj znova zaženite računalnik s klikom na »Znova zaženi zdaj«.
+Force_RebootSystem_WithMinutes=Vnovični zagon čez {0}
+REBOOT_NOW_TEXT=Znova zaženi zdaj
+
+DontSuspendReminderText = POMEMBNO: Računalnika ne preklapljajte v stanje pripravljenosti ali mirovanja in ne zapirajte njegovega pokrova, ker lahko s tem poškodujete posodobitve in posledično tudi sistem. 
+
+S_REBOOT=znova zagnati
+S_SHUTDOWN=zaustaviti
+
+reboot_warning = OPOZORILO: če pritisnete »V redu«, se bo začela namestitev in morda bo potreben ponovni zagon sistema.
+reboot_warning_defer_time=Če pritisnete »Ne«, bo posodobitev odložena za {0} min.
+reboot_warning_defer_limit=Skrbnik dovoljuje samo {0} odlož.
+reboot_warning_defer_attempts=Preostalo vam jih še toliko: {0}.
+reboot_warning_defer_confirmation=Ali ste pripravljeni nadaljevati?
+reboot_warning_defer_force_reboot = OPOZORILO: če pritisnete »V redu«, se bo začela namestitev in morda bo potreben vnovični zagon sistema.
+
+OK_TEXT=_V REDU
+OK_TEXT2=V REDU
+PAUSE_TEXT=Pre_mor
+CONTINUE_TEXT=_Nadaljuj
+YES_TEXT=_Da
+NO_TEXT=N_e
+
+
+acc_close=Zapri
+reboot_message=Nove posodobitve so pripravljene za namestitev. Napravo pustite vklopljeno in priključeno.
+install_and_restart=Namestitev in vnovični zagon
+reboot_warning_later_time=Če pritisnete »Pozneje«, bo posodobitev odložena za {0} min.
+later_text=Pozneje
+CANCEL_TEXT=Prekliči
+
+NEW_UPDATES_AVAILABLE_TITLE=Na voljo so nove posodobitve
+LEARN_MORE_TEXT=Več informacij
+DISMISS_TEXT=Opusti
+﻿NEW_UPDATES_AVAILABLE_CONTENT=Na voljo so posodobitve. Preverite in namestite jih lahko na strani za posodobitev sistema.
+NEW_UPDATES_AVAILABLE_CONTENT=Na voljo so posodobitve. Preverite in namestite jih lahko na strani za posodobitev sistema.
