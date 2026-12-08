@@ -59,6 +59,7 @@ $dellPasswordFolderPath = Join-Path -Path $permanentFolderPath -ChildPath 'DellP
 $hpiaFolderPath = Join-Path -Path $permanentFolderPath -ChildPath 'HPIA'
 $hpWorkFolderPath = Join-Path -Path $permanentFolderPath -ChildPath 'HPIA-Work'
 $sourceScriptPath = $PSCommandPath
+$sourceFolderPath = $PSScriptRoot
 
 # Only the $biosPassword line may contain the real password; the saved copy gets the placeholder back.
 # Single quotes: nothing in the password is expanded. Write a ' inside the password as ''.
@@ -67,6 +68,9 @@ $biosPassword = '<BIOS_PASSWORD>'
 
 $dellInstallerName = 'DCU_M9H5F_WIN64_5.7.2_A00.exe'
 $hpInstallerName = 'hp-hpia-5.3.4.exe'
+$lenovoPackageFolderName = 'LenovoCommercialVantage'
+$lenovoInstallerName = 'Lenovo Commercial Vantage.exe'
+$lenovoSuHelperSetupRelativePath = 'SystemUpdate\SuHelperSetup.exe'
 $dcuPath = Join-Path -Path $env:SystemDrive -ChildPath 'Program Files\Dell\CommandUpdate\dcu-cli.exe'
 $dcuMinimumVersion = [version]'5.7.2'
 # 'enable' = BIOS updates are installed on BitLocker machines (BitLocker stays suspended until the next
@@ -480,8 +484,8 @@ function Resolve-InstallerPath {
     )
 
     $candidatePaths = @(Join-Path -Path $permanentFolderPath -ChildPath $FileName)
-    if ($PSScriptRoot) {
-        $candidatePaths += Join-Path -Path $PSScriptRoot -ChildPath $FileName
+    if ($sourceFolderPath) {
+        $candidatePaths += Join-Path -Path $sourceFolderPath -ChildPath $FileName
     }
     foreach ($candidatePath in $candidatePaths) {
         if (Test-Path -LiteralPath $candidatePath -PathType 'Leaf') {
@@ -492,6 +496,43 @@ function Resolve-InstallerPath {
     throw "$Label installer ($FileName) not found in $permanentFolderPath or next to the script."
 }
 
+
+function Resolve-LenovoPackagePath {
+    <#
+    .SYNOPSIS
+    Finds the Lenovo Commercial Vantage package folder.
+
+    .DESCRIPTION
+    Returns the folder in the permanent folder if its installer exists there, otherwise the folder next
+    to the script if its installer exists there.
+
+    .EXAMPLE
+    Resolve-LenovoPackagePath
+
+    .OUTPUTS
+    System.String
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param()
+
+    $candidateRootPaths = @($permanentFolderPath)
+    if ($sourceFolderPath) {
+        $candidateRootPaths += $sourceFolderPath
+    }
+    foreach ($candidateRootPath in $candidateRootPaths) {
+        $packagePath = Join-Path -Path $candidateRootPath -ChildPath $lenovoPackageFolderName
+        $installerPath = Join-Path -Path $packagePath -ChildPath $lenovoInstallerName
+        if (Test-Path -LiteralPath $installerPath -PathType 'Leaf') {
+            return $packagePath
+        }
+    }
+
+    throw (
+        "Lenovo package folder ($lenovoPackageFolderName) not found in $permanentFolderPath " +
+        'or next to the script.'
+    )
+}
 
 function Initialize-BiosPassword {
     <#
@@ -972,7 +1013,7 @@ function Install-PermanentFile {
     script without the BIOS password and copies the installer for this computer's manufacturer.
 
     .PARAMETER Vendor
-    The detected manufacturer: Dell or HP.
+    The detected manufacturer: Dell, HP or Lenovo.
 
     .EXAMPLE
     Install-PermanentFile -Vendor 'Dell'
@@ -981,7 +1022,7 @@ function Install-PermanentFile {
     [OutputType([void])]
     param(
         [Parameter(Mandatory)]
-        [ValidateSet('Dell', 'HP')]
+        [ValidateSet('Dell', 'HP', 'Lenovo')]
         [string]
         $Vendor
     )
@@ -1027,11 +1068,43 @@ function Install-PermanentFile {
     Set-Content -LiteralPath $permanentScriptPath -Value $savedLines -Encoding 'UTF8' -ErrorAction 'Stop'
     Write-UpdateLog -Level 'INFO' -Message "Saved script copy (without the BIOS password) to $permanentScriptPath"
 
-    # Only the installer for this computer's manufacturer is copied.
+    # Only the package for this computer's manufacturer is copied.
+    if ($Vendor -eq 'Lenovo') {
+        $packageSourcePath = $null
+        if ($sourceFolderPath) {
+            $packageSourcePath = Join-Path -Path $sourceFolderPath -ChildPath $lenovoPackageFolderName
+        }
+        if ($packageSourcePath -and (Test-Path -LiteralPath $packageSourcePath -PathType 'Container')) {
+            $copyPackageParameters = @{
+                LiteralPath = $packageSourcePath
+                Destination = $permanentFolderPath
+                Recurse     = $true
+                Force       = $true
+                ErrorAction = 'Stop'
+            }
+            Copy-Item @copyPackageParameters
+            Write-UpdateLog -Level 'INFO' -Message "Copied package folder: $lenovoPackageFolderName"
+            $suHelperPath = Join-Path -Path $packageSourcePath -ChildPath $lenovoSuHelperSetupRelativePath
+            if (-not (Test-Path -LiteralPath $suHelperPath -PathType 'Leaf')) {
+                Write-UpdateLog -Level 'WARNING' -Message (
+                    "Package folder is missing $lenovoSuHelperSetupRelativePath; " +
+                    'Lenovo System Update cannot be installed from it.'
+                )
+            }
+        }
+        else {
+            Write-UpdateLog -Level 'WARNING' -Message (
+                "Package folder $lenovoPackageFolderName was not found next to the script; " +
+                'it will only work if the vendor tool is already installed.'
+            )
+        }
+        return
+    }
+
     $installerName = if ($Vendor -eq 'Dell') { $dellInstallerName } else { $hpInstallerName }
     $installerSourcePath = $null
-    if ($PSScriptRoot) {
-        $installerSourcePath = Join-Path -Path $PSScriptRoot -ChildPath $installerName
+    if ($sourceFolderPath) {
+        $installerSourcePath = Join-Path -Path $sourceFolderPath -ChildPath $installerName
     }
     if ($installerSourcePath -and (Test-Path -LiteralPath $installerSourcePath -PathType 'Leaf')) {
         Copy-Item -LiteralPath $installerSourcePath -Destination $permanentFolderPath -Force -ErrorAction 'Stop'
@@ -1044,7 +1117,6 @@ function Install-PermanentFile {
         )
     }
 }
-
 
 function Register-RecurringTask {
     <#
