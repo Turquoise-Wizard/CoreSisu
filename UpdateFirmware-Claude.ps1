@@ -1120,6 +1120,50 @@ function Register-RecurringTask {
 # ----------------------------------------------------------------------------------------------
 
 
+function Get-UpdateVendor {
+    <#
+    .SYNOPSIS
+    Returns the vendor of this computer: Dell, HP or Lenovo.
+
+    .DESCRIPTION
+    Reads the manufacturer from Win32_ComputerSystem. For Lenovo it also reads the model family from
+    Win32_ComputerSystemProduct.Version and accepts only ThinkPad, ThinkCentre and ThinkStation.
+    Writes nothing to the log, so a run that is not due stays silent.
+
+    .EXAMPLE
+    Get-UpdateVendor
+
+    .OUTPUTS
+    System.String
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param()
+
+    $manufacturer = (Get-CimInstance -ClassName 'Win32_ComputerSystem' -ErrorAction 'Stop').Manufacturer
+    if ([string]::IsNullOrWhiteSpace($manufacturer)) {
+        throw 'Unable to determine the computer manufacturer.'
+    }
+
+    if ($manufacturer -like '*Dell*') {
+        return 'Dell'
+    }
+    if ($manufacturer -like 'HP*' -or $manufacturer -like '*Hewlett*') {
+        return 'HP'
+    }
+    if ($manufacturer -like '*Lenovo*') {
+        $modelFamily = (Get-CimInstance -ClassName 'Win32_ComputerSystemProduct' -ErrorAction 'Stop').Version
+        if ($modelFamily -match '^\s*Think(Pad|Centre|Station)') {
+            return 'Lenovo'
+        }
+        throw (
+            "Unsupported Lenovo model '$modelFamily'; " +
+            'only ThinkPad, ThinkCentre and ThinkStation are supported.'
+        )
+    }
+    throw "Unsupported manufacturer '$manufacturer'."
+}
+
 function Get-InstalledDcuVersion {
     <#
     .SYNOPSIS
@@ -1212,21 +1256,8 @@ try {
     }
 
     # Detect the manufacturer first, so unsupported hardware gets no files and no scheduled task.
-    $manufacturer = (Get-CimInstance -ClassName 'Win32_ComputerSystem' -ErrorAction 'Stop').Manufacturer
-    if ([string]::IsNullOrWhiteSpace($manufacturer)) {
-        throw 'Unable to determine the computer manufacturer.'
-    }
-    Write-UpdateLog -Level 'INFO' -Message "Detected manufacturer: $manufacturer"
-
-    if ($manufacturer -like '*Dell*') {
-        $vendor = 'Dell'
-    }
-    elseif ($manufacturer -like 'HP*' -or $manufacturer -like '*Hewlett*') {
-        $vendor = 'HP'
-    }
-    else {
-        throw "Unsupported manufacturer '$manufacturer'."
-    }
+    $vendor = Get-UpdateVendor
+    Write-UpdateLog -Level 'INFO' -Message "Detected vendor: $vendor"
 
     Install-PermanentFile -Vendor $vendor
     Initialize-BiosPassword
