@@ -97,13 +97,15 @@ On a not-due day, the run stays silent if nothing was removed: no log lines and 
 2. Run `"Lenovo Commercial Vantage.exe" Install -ThinInstaller` from the copied folder. The case of `Install` and `-ThinInstaller` matters. It installs the Vantage Service, SU Helper and the System Update add-in.
 3. Confirm `C:\Program Files\Lenovo\SUHelper\suhelper.exe` exists and the `VantageService` service is running. Otherwise throw.
 
-### Silence: policy values (every Lenovo run, before updating)
+### Silence (every Lenovo run, before updating)
 
-The owner confirmed no Group Policy or Intune manages Commercial Vantage, so the script owns these values and writes them itself. Under `HKLM:\SOFTWARE\Policies\Lenovo\Commercial Vantage`, REG_DWORD:
+**The owner forbids touching group policies.** The script must not read or use `CommercialVantage.admx`, and must not write anything under `HKLM:\SOFTWARE\Policies\` (including `...\Lenovo\Commercial Vantage`). Silence comes from these instead:
 
-- `AutoUpdateEnabled = 0`: Lenovo's own weekly auto-update is off, so only the script installs updates.
-- `AcceptEULAAutomatically = 1`.
-- Toast messages off. Use the "Turn off Toast Messages" policy's registry value name, which must be read from `CommercialVantage.admx` (deleted from the trimmed package; obtain it from the Enterprise Package zip).
+- **No app.** ThinInstaller mode installs no Commercial Vantage app, so the app's UI and its toasts have nothing to run in.
+- **Lenovo's own weekly auto-update is off** *(Claude's call)*. The script disables Lenovo's scheduled tasks `LenovoSystemUpdatePlugin_WeeklyTask` and `LenovoSystemUpdatePlugin_TVSUUpdateTask_Once` (Task Scheduler folder `\Lenovo\ImController\Plugins\`) with `Disable-ScheduledTask`, so only the script installs updates. This is Task Scheduler, not group policy.
+- **`-noreboot`** on every SU Helper call.
+
+Item 2 of the verify list confirms on a real Lenovo that no toast, `SUMessageBox.exe` window or restart appears.
 
 ### Update (only when `Test-BiosUpdatePower` passes, like Dell/HP)
 
@@ -153,9 +155,9 @@ These are unknowns Lenovo's documentation does not settle. The plan must test th
 3. Does `suhelper.exe -autoupdate` wait until installs finish, or return immediately? If it returns immediately, the script must poll for completion: for example, wait until the add-in is no longer busy or the WMI history stops changing, with a timeout.
 4. Which WMI class name exists, and which property shows that an install needs a restart?
 5. Does `Uninstall -Vantage` remove a standard install cleanly and silently, and does it leave anything the ThinInstaller install then trips on?
-6. The toast policy's registry value name, from `CommercialVantage.admx`.
+6. Do the two Lenovo scheduled tasks exist under `\Lenovo\ImController\Plugins\` after a ThinInstaller install, with those names? Does disabling them stop Lenovo's own weekly updates?
 7. Do Lenovo BIOS packages suspend BitLocker themselves, and does the machine boot without asking for the recovery key after a BIOS update?
-8. Does `suhelper.exe -autoupdate` still run when `AutoUpdateEnabled = 0`? If not, set the value back to 1 just for the call, or drop it if `-noreboot` and the toast policy are enough on their own.
+8. Does `suhelper.exe -autoupdate` still run while Lenovo's scheduled update tasks are disabled?
 9. What signal tells a standard Vantage install from a ThinInstaller install (registry key, service path, add-in list)? Does `Uninstall -Vantage` remove a ThinInstaller install too?
 
 ## Left to the builder

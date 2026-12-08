@@ -29,10 +29,7 @@
   - `0`: accepted.
   - `2`: busy, which is a deferral.
   - `1` and `3`: throw.
-- Policy values under `HKLM:\SOFTWARE\Policies\Lenovo\Commercial Vantage`, REG_DWORD:
-  - `AutoUpdateEnabled = 0`.
-  - `AcceptEULAAutomatically = 1`.
-  - the toast-off value from Task 6 Step 1.
+- **Never touch group policies.** Do not read, copy or use `CommercialVantage.admx`/`.adml`, and do not write anything under `HKLM:\SOFTWARE\Policies\`. `tests/Script.Tests.ps1` enforces this.
 - Dell and HP behavior must not change.
 
 ## Review Focus
@@ -213,31 +210,36 @@ Each removal is logged at `INFO`. Nothing is logged when nothing is found.
 
 - [ ] **Step 5: Commit**: `git commit -m "feat: install Lenovo Commercial Vantage in ThinInstaller mode"`.
 
-### Task 6: Silence policies and file logging
+### Task 6: Disable Lenovo's own auto-update and turn on file logging
+
+No group policies: nothing under `HKLM:\SOFTWARE\Policies\` and no `.admx`. See Global Constraints.
 
 **Files:**
 - Modify: `UpdateFirmware-Claude.ps1` (Settings; new function)
-- Test: `tests/LenovoPolicy.Tests.ps1`
+- Modify: `tests/Script.Tests.ps1` (add the no-policy guard test)
+- Test: `tests/LenovoConfiguration.Tests.ps1`
 
 **Interfaces:**
 - Produces these settings:
-  - `$lenovoPolicyPath = 'HKLM:\SOFTWARE\Policies\Lenovo\Commercial Vantage'`.
-  - `$lenovoFileLoggerPath = 'HKLM:\SOFTWARE\WOW6432Node\Lenovo\VantageService\FileLogger'`.
-  - `$lenovoToastPolicyName`: the value from Step 1.
-- Produces `Set-LenovoVantagePolicy -> [void]`, with `SupportsShouldProcess`. It writes these, creating the keys if needed:
-  - DWORDs `AutoUpdateEnabled = 0`, `AcceptEULAAutomatically = 1` and `<$lenovoToastPolicyName> = <value from Step 1>` under `$lenovoPolicyPath`.
-  - Strings `LenovoVantageShell = 'Trace'` and `AllLogs = 'Trace'` under `$lenovoFileLoggerPath`.
+  - `$lenovoScheduledTaskPath = '\Lenovo\ImController\Plugins\'`.
+  - `$lenovoScheduledTaskNames = @('LenovoSystemUpdatePlugin_WeeklyTask', 'LenovoSystemUpdatePlugin_TVSUUpdateTask_Once')`.
+  - `$lenovoFileLoggerPath = 'HKLM:\SOFTWARE\WOW6432Node\Lenovo\VantageService\FileLogger'`. This is Lenovo service configuration, not a policy.
+- Produces `Set-LenovoVantageConfiguration -> [void]`, with `SupportsShouldProcess`:
+  - For each name, `Get-ScheduledTask -TaskPath $lenovoScheduledTaskPath -TaskName <name> -ErrorAction 'SilentlyContinue'`. If the task is not already `Disabled`, run `Disable-ScheduledTask` and log `INFO`. A missing task is logged `INFO` and not treated as an error.
+  - Write the strings `LenovoVantageShell = 'Trace'` and `AllLogs = 'Trace'` under `$lenovoFileLoggerPath`, creating the key if needed.
 
-- [ ] **Step 1: Get the toast policy's registry value from the Enterprise Package zip.** It is not in the trimmed folder. Open `Group Policy Settings\CommercialVantage.admx` from the original zip and find the policy whose ADML display name is "Turn off Toast Messages". Record its `valueName` and its `<enabledValue>` decimal. Put both in the settings section with a comment naming the ADMX policy. Verify: the ADMX `key` is `SOFTWARE\Policies\Lenovo\Commercial Vantage`. If it isn't, use that key for this value and note it in the comment.
+- [ ] **Step 1: Add to `tests/Script.Tests.ps1`:** `It 'never writes group policies'`. The script text has no match for `(?i)\\Policies\\` and no match for `(?i)\.adm[xl]\b`.
 
-- [ ] **Step 2: Write `tests/LenovoPolicy.Tests.ps1`.** Point `$lenovoPolicyPath` and `$lenovoFileLoggerPath` to `TestRegistry:\...`.
-  - `It 'writes the three Commercial Vantage policy values as DWORDs'`. Check the values and `GetValueKind()` = `DWord`.
+- [ ] **Step 2: Write `tests/LenovoConfiguration.Tests.ps1`.** Mock `Get-ScheduledTask` and `Disable-ScheduledTask`, and point `$lenovoFileLoggerPath` to `TestRegistry:\...`.
+  - `It 'disables both Lenovo update tasks when they are enabled'`: `Disable-ScheduledTask -Times 2`.
+  - `It 'leaves already disabled tasks alone'`: `Disable-ScheduledTask -Times 0`.
+  - `It 'does not fail when the Lenovo tasks do not exist'`.
   - `It 'turns on Vantage file logging'`.
-  - `It 'is idempotent'`. Running it twice gives the same values and no error.
+  - `It 'is idempotent'`. Running it twice gives the same state and no error.
 
 - [ ] **Step 3: Run** the tests, expecting FAIL. Then **implement**, then **run** again, expecting PASS.
 
-- [ ] **Step 4: Commit**: `git commit -m "feat: set Commercial Vantage policies for silent operation"`.
+- [ ] **Step 4: Commit**: `git commit -m "feat: disable Lenovo's own update tasks and enable Vantage logging"`.
 
 ### Task 7: Run SU Helper and evaluate results
 
@@ -303,10 +305,10 @@ Each removal is logged at `INFO`. Nothing is logged when nothing is found.
 - Consumes: all of the above.
 - Main Lenovo branch, after `Register-RecurringTask` and `$powerReady`:
   1. `Install-LenovoThinInstaller`
-  2. `Set-LenovoVantagePolicy`
+  2. `Set-LenovoVantageConfiguration`
   3. if `$powerReady`, `Invoke-LenovoUpdate`; otherwise log `'Lenovo update application was skipped until AC power and battery conditions are satisfied.'` and set `$script:retryNeeded`.
 
-- [ ] **Step 1: Write `tests/Main.Tests.ps1`.** Use the AST to assert the main block's call order: `Get-UpdateVendor` comes before `Test-UpdateDue`, and `Remove-LenovoVantageApp` comes between them. The Lenovo branch calls `Install-LenovoThinInstaller`, `Set-LenovoVantagePolicy` and `Invoke-LenovoUpdate`, in that order.
+- [ ] **Step 1: Write `tests/Main.Tests.ps1`.** Use the AST to assert the main block's call order: `Get-UpdateVendor` comes before `Test-UpdateDue`, and `Remove-LenovoVantageApp` comes between them. The Lenovo branch calls `Install-LenovoThinInstaller`, `Set-LenovoVantageConfiguration` and `Invoke-LenovoUpdate`, in that order.
 
 - [ ] **Step 2: Run** it, expecting FAIL. Then **implement** the wiring, then **run** the full suite, expecting all pass.
 
@@ -322,7 +324,7 @@ This task settles the spec's "must be verified on a real Lenovo" list. Run the d
 - [ ] **Step 2: Removal** (spec items 5 and 9). Check that the standard Vantage and its Appx packages are gone and that the second run does not run `Uninstall -Vantage` again. Record the registry or service signal that tells a standard install from a ThinInstaller install. If `Uninstall -Vantage` removes a ThinInstaller install too, change Task 4's condition to use that signal and add a test.
 - [ ] **Step 3: SU Helper behavior** (spec items 2, 3 and 8):
   - **Return timing:** time `suhelper.exe -autoupdate -reboottype 0,3,5 -noreboot` against the add-in log. If it returns before installs finish, add `Wait-LenovoUpdateIdle` (poll `Get-LenovoUpdateHistory` every 60 s until the snapshot is unchanged for 3 polls, at most 120 min) and call it after the update in `Invoke-LenovoUpdate`, with a test.
-  - **Policy interaction:** confirm the call works while `AutoUpdateEnabled = 0`. If it doesn't, set the value to `1` just for the call and restore it in `finally`, with a test.
+  - **Lenovo's scheduled tasks** (spec items 6 and 8): confirm both tasks exist under `\Lenovo\ImController\Plugins\` after the install, and are disabled after the run. Confirm SU Helper still runs while they are disabled. If the task names differ, update `$lenovoScheduledTaskNames` and the Task 6 tests. Do not fall back to group policies.
   - **Silence:** confirm no restart, no `SUMessageBox.exe` window and no toast appear, with a user logged on during the run.
 - [ ] **Step 4: WMI results** (spec item 4). Record the real class name, property names and `Status` values for installed, failed and needs-restart. Update `$lenovoUpdateClassNames`, `$lenovoFailedStatusPattern`, `$lenovoRestartStatusPattern`, `$lenovoInstalledStatusPattern` and the Task 7 tests to match.
 - [ ] **Step 5: BIOS and BitLocker** (spec item 7). With a BIOS update applicable and BitLocker on, check that the log shows the suspend and the pending-restart marker. Restart by hand and confirm the machine boots without asking for the recovery key and that BitLocker is back on.
