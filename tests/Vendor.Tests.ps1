@@ -47,6 +47,7 @@ Describe 'Get-UpdateVendor' {
         @{ Model = 'Legion 5' }
         @{ Model = '' }
         @{ Model = '20XW' }
+        @{ Model = 'ThinkPadX 1' }
     ) {
         $script:fakeManufacturer = 'LENOVO'
         $script:fakeVersion = $Model

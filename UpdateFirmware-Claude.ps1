@@ -1153,7 +1153,7 @@ function Get-UpdateVendor {
     }
     if ($manufacturer -like '*Lenovo*') {
         $modelFamily = (Get-CimInstance -ClassName 'Win32_ComputerSystemProduct' -ErrorAction 'Stop').Version
-        if ($modelFamily -match '^\s*Think(Pad|Centre|Station)') {
+        if ($modelFamily -match '^Think(Pad|Centre|Station)\b') {
             return 'Lenovo'
         }
         throw (
