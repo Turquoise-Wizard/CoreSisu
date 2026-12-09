@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="assets/asd.png" alt="CoreSisu" width="1280" />
+<img src="assets/asd.png" alt="CoreSisu" width="1340" />
 
-**Lightweight package that goes in, installs, gets out.**
+**Lightweight package that goes in, updates, gets out.**
 
 **Automated zero-touch BIOS/UEFI, firmware and driver updater for Dell, HP, and Lenovo machines.**
 
