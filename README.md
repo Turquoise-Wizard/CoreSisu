@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="assets/banner.jpeg" alt="CoreSisu" width="950" />
+<img src="assets/asd.png" alt="CoreSisu" width="1280" />
 
-**Automated zero-touch BIOS/UEFI and firmware updater for Dell, HP, and Lenovo machines.**
+**Automated zero-touch BIOS/UEFI, firmware and driver updater for Dell, HP, and Lenovo machines.**
 </div>
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-00ff9d.svg?style=for-the-badge)](LICENSE)
@@ -10,13 +10,17 @@
 [![Vendors](https://img.shields.io/badge/Vendors-Dell%20%7C%20HP%20%7C%20Lenovo-ff4b4b?style=for-the-badge)](#supported-vendors)
 [![Shell](https://img.shields.io/badge/PowerShell-5.1%2B%20%2F%207-5391FE?style=for-the-badge&logo=powershell)](#usage)
 
-<h1 align="center">[Features](#-features) • [Supported Vendors](#-supported-vendors) • [Quick Start](#-quick-start) • [CLI Flags](#-cli-flags) • [Safety Checks](#-safety-checks)</h1>
+<h1 align="center">
+[Features](#-features) • [Supported Vendors](#-supported-vendors) • [Quick Start](#-quick-start) • [CLI Flags](#-cli-flags) • [Safety Checks](#-safety-checks) 
+</h1>
 
 ---
 
-## ⚡ Why "CoreSisu" height="22" align="absmiddle" />?
+## ⚡ Why CoreSisu?
 
-Managing firmware across a mixed-vendor hardware fleet shouldn't require three different GUIs, manual driver hunting, or babysitting progress bars. **CoreSisu** combines low-level hardware management with Finnish *sisu* (unyielding grit)—automatically detecting the host manufacturer via SMBIOS/WMI, bootstrapping the official vendor CLI engine silently, and pushing through critical BIOS, UEFI, Thunderbolt, and dock firmware updates in one resilient pass.
+**CoreSisu** combines low-level hardware management with Finnish *sisu* (unyielding grit)—automatically detecting the host manufacturer via SMBIOS/WMI, bootstrapping the official vendor CLI engine silently, and pushing through critical BIOS, UEFI, Thunderbolt, firmware and driver updates in one resilient pass.
+
+Deploy from anywhere, kick back and watch the logs roll in...
 
 ## 🚀 Features
 
@@ -34,15 +38,14 @@ Managing firmware across a mixed-vendor hardware fleet shouldn't require three d
 | **HP** | HP Image Assistant (`HPImageAssistant.exe`) / CMSL | System BIOS, UEFI, Critical Drivers, Firmware |
 | **Lenovo** | Lenovo Commercial Vantage / `LSUClient` | BIOS, UEFI, Embedded Controller, Intel ME |
 
-> **Note:** On Linux systems, CoreSisu seamlessly wraps `fwupd` (`fwupdmgr`) to pull verified LVFS capsules across all three vendors.
+> **Note:** On Linux systems, CoreSisu wraps `fwupd` (`fwupdmgr`) to pull verified LVFS capsules across all three vendors.
 
 ## 🛠 Quick Start
 
 ### 1. Clone the repository
 
 ```bash
-git clone [https://github.com/yourusername/coresisu.git](https://github.com/yourusername/coresisu.git)
-cd coresisu
+git clone https://github.com/yourusername/coresisu.git
 ```
 
 ### 2. Run an interactive scan (Dry Run)
@@ -56,7 +59,7 @@ Check which BIOS and firmware updates are available without installing them:
 Apply all critical BIOS and firmware updates and defer reboot to the user:
 
 ```powershell
-.\Invoke-CoreSisu.ps1 -S ilent -AutoSuspendBitLocker -RebootBehavior Defer
+.\Invoke-CoreSisu.ps1 -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass
 ```
 
 ## 🎛 CLI Flags
@@ -66,7 +69,7 @@ Apply all critical BIOS and firmware updates and defer reboot to the user:
 | `-ScanOnly` | `switch` | `false` | Audits current BIOS and firmware versions against vendor catalogs without installing anything. |
 | `-Silent` | `switch` | `false` | Suppresses interactive prompts and vendor UI windows for headless/RMM runs. |
 | `-IncludeDrivers` | `switch` | `false` | Expands updates beyond BIOS/UEFI to include chipset, Wi-Fi, and dock drivers. |
-| `-AutoSuspendBitLocker` | `switch` | `false` | Suspends BitLocker for one reboot cycle when a BIOS update is queued. |
+| `-SuspendBitLocker` | `switch` | `false` | Suspends BitLocker for one reboot cycle when a BIOS update is queued. |
 | `-RebootBehavior` | `string` | `Defer` | Controls reboot handling after updates: `Force`, `Defer`, or `None`. |
 | `-LogPath` | `string` | `C:\ProgramData\CoreSisu\Logs` | Directory where `.log` and `.json` execution reports are saved. |
 
