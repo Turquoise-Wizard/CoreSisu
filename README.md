@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/banner.jpeg" alt="CoreSisu" width="760" />
+<img src="assets/banner.jpeg" alt="CoreSisu" width="950" />
 
 **Automated zero-touch BIOS/UEFI and firmware updater for Dell, HP, and Lenovo machines.**
 </div>
@@ -10,11 +10,11 @@
 [![Vendors](https://img.shields.io/badge/Vendors-Dell%20%7C%20HP%20%7C%20Lenovo-ff4b4b?style=for-the-badge)](#supported-vendors)
 [![Shell](https://img.shields.io/badge/PowerShell-5.1%2B%20%2F%207-5391FE?style=for-the-badge&logo=powershell)](#usage)
 
-[Features](#-features) • [Supported Vendors](#-supported-vendors) • [Quick Start](#-quick-start) • [CLI Flags](#-cli-flags) • [Safety Checks](#-safety-checks)
+<h1 align="center">[Features](#-features) • [Supported Vendors](#-supported-vendors) • [Quick Start](#-quick-start) • [CLI Flags](#-cli-flags) • [Safety Checks](#-safety-checks)</h1>
 
 ---
 
-## ⚡ Why <img src="assets/banner.svg" alt="CoreSisu" height="22" align="absmiddle" /> (YdinSisu)?
+## ⚡ Why "CoreSisu" height="22" align="absmiddle" />?
 
 Managing firmware across a mixed-vendor hardware fleet shouldn't require three different GUIs, manual driver hunting, or babysitting progress bars. **CoreSisu** combines low-level hardware management with Finnish *sisu* (unyielding grit)—automatically detecting the host manufacturer via SMBIOS/WMI, bootstrapping the official vendor CLI engine silently, and pushing through critical BIOS, UEFI, Thunderbolt, and dock firmware updates in one resilient pass.
 
@@ -43,16 +43,21 @@ Managing firmware across a mixed-vendor hardware fleet shouldn't require three d
 ```bash
 git clone [https://github.com/yourusername/coresisu.git](https://github.com/yourusername/coresisu.git)
 cd coresisu
+```
 
 ### 2. Run an interactive scan (Dry Run)
 Check which BIOS and firmware updates are available without installing them:
+
 ```powershell
 .\Invoke-CoreSisu.ps1 -ScanOnly
+```
 
 ### 3. Deploy updates silently
 Apply all critical BIOS and firmware updates and defer reboot to the user:
+
 ```powershell
-.\Invoke-CoreSisu.ps1 -Silent -AutoSuspendBitLocker -RebootBehavior Defer
+.\Invoke-CoreSisu.ps1 -S ilent -AutoSuspendBitLocker -RebootBehavior Defer
+```
 
 ## 🎛 CLI Flags
 
