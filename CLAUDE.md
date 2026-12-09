@@ -4,17 +4,19 @@ This file guides Claude Code (claude.ai/code) when it works in this repository.
 
 ## What this is
 
-A single PowerShell script, `UpdateFirmware-Claude.ps1`. It installs the vendor update tool on Dell or HP machines and silently applies BIOS, firmware and driver updates **without ever restarting the computer**. It is meant to be deployed through SCCM, a share or USB. After that it maintains itself through a daily scheduled task that runs as SYSTEM.
+A single PowerShell script, `UpdateFirmware-Claude.ps1`. It installs the vendor update tool on Dell, HP or Lenovo machines and silently applies BIOS, firmware and driver updates **without ever restarting the computer**. It is meant to be deployed through SCCM, a share or USB. After that it maintains itself through a daily scheduled task that runs as SYSTEM.
 
 Other files in the repo:
 - `DCU_M9H5F_WIN64_5.7.2_A00.EXE`: the Dell Command | Update installer (about 100 MB). The script refers to it by name in `$dellInstallerName`.
 - `hp-hpia-5.3.4.exe`: the HP Image Assistant installer (`$hpInstallerName`).
 - `BPW.bin`: no code refers to it. It is probably an HP BIOS password file left from an older approach. Treat it as sensitive and do not print its contents.
+- `LenovoCommercialVantage\`: the Lenovo Commercial Vantage package (`Lenovo Commercial Vantage.exe`, `SystemUpdate\SuHelperSetup.exe`, `config.json` and add-ins). The script refers to the folder by name in `$lenovoPackageFolderName`.
+- `tests\`: Pester tests. They load the script through its AST and never run the main block. Run them with `tests\Invoke-Test.ps1`.
 - `README.md`: a one-line description.
 
 Older script variants (`UpdateFirmware.ps1`, `UpdateFirmware – Oma.ps1`, `ManufacturerUpdates - Alkuperäinen.ps1`) are in git history but deleted from the working tree. "Oma" is Finnish for "own" and "Alkuperäinen" means "original". `UpdateFirmware-Claude.ps1` is the current script.
 
-There is no build, test suite or linter. To check a change without running it (running it needs admin rights and changes the machine), parse the script:
+There is no build and no linter. The Pester suite in `tests\` covers the helpers and the main-flow wiring. Run it with `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\Invoke-Test.ps1` from the repo root. To check a change without running it (running it needs admin rights and changes the machine), parse the script:
 
 ```powershell
 $errors = $null
@@ -46,10 +48,11 @@ There are two run modes. `$script:isDeploymentRun` is true unless `$PSCommandPat
 
 The main flow at the bottom of the script:
 
-- detect the manufacturer: `*Dell*` means Dell; `HP*` or `*Hewlett*` means HP; anything else throws.
+- detect the manufacturer (`Get-UpdateVendor`): `*Dell*` means Dell; `HP*` or `*Hewlett*` means HP; `*Lenovo*` means Lenovo; anything else throws.
+- on Lenovo, run `Remove-LenovoVantageApp` every day, before the due check (see the Lenovo branch). If it removed anything, the logs are still copied to the share.
 - run `Install-PermanentFile`, then `Initialize-BiosPassword`, then `Register-RecurringTask`.
 - run the power gate `Test-BiosUpdatePower`: AC power plus at least 50% battery. A desktop without a battery passes. A portable chassis whose battery cannot be read is deferred.
-- apply the vendor updates (both branches are described below).
+- apply the vendor updates (the three branches are described below).
 - run `Test-PendingRestart`. It writes or validates `FirmwareRestartPending.json` against the last boot time and checks the Windows reboot-pending registry keys.
 - write `LastSuccess.txt` if nothing was deferred.
 - in `finally`, copy the logs to the network share and run `exit $script:exitCode` (0 on success, 1 on error).
@@ -70,6 +73,15 @@ The main flow at the bottom of the script:
 - runs `/Operation:Analyze /Action:Install /Silent`, with reports and SoftPaqs in `HPIA-Work\`.
 - exit codes handled: `3010` means restart needed; `256/257` mean no recommendations.
 
+**Lenovo branch:**
+- runs `Remove-LenovoVantageApp` every day, before `Test-UpdateDue`. It removes the other Lenovo apps (the Vantage and Companion Appx packages, Lenovo System Update, Lenovo Now, Lenovo Service Bridge).
+- `Install-LenovoThinInstaller` installs Lenovo Commercial Vantage in ThinInstaller mode from the `LenovoCommercialVantage\` folder (`Install -ThinInstaller`), which provides SU Helper. It does nothing if SU Helper and the Vantage service are already there. An install failure is not caught, so it ends the run with exit code 1.
+- `Set-LenovoVantageConfiguration` disables Lenovo's own scheduled update tasks under `\Lenovo\ImController\Plugins\` and turns on Vantage file logging. It is best effort: a failure is logged as a WARNING and the run goes on.
+- `Invoke-LenovoUpdate` runs SU Helper with `-autoupdate -reboottype 0,3,5 -noreboot`. Packages that need a restart are installed, but the restart is never done. If `$lenovoSuspendBitLockerForBios` is true, BitLocker is suspended for one restart before a pending BIOS package is installed. If it is false, BIOS packages are left out.
+- exit codes handled: `0` is accepted; `2` means SU Helper is busy, so the run is deferred (`$lenovoBusyExitCode`); `1` and `3` throw.
+- the result is judged from the `root\Lenovo` WMI update history (`Get-LenovoUpdateHistory`), read before and after the run. A restart status sets `$script:vendorRestartRequired`. A failed row makes the function throw `Lenovo update failed for: ...`. The main block catches that only to run `Test-PendingRestart` (so the restart marker is still written for packages that succeeded), then rethrows.
+- BIOS password: Lenovo's tools take no BIOS password. At default BIOS settings none is needed. The script still requires and stores the password for every vendor, but Lenovo never receives it.
+
 ## Conventions
 
 - All output goes through `Write-UpdateLog -Level INFO|WARNING|ERROR`. Nothing is written to the console. The local log is `C:\Temp\<COMPUTERNAME>-UpdateFirmware.log` and is rotated to `.old` above 5 MB.
@@ -77,9 +89,9 @@ The main flow at the bottom of the script:
 - Run external tools only through `Invoke-NativeProcess`. It handles the timeout and kills the process tree, keeps the exit code readable, and throws on any exit code not in `-AllowedExitCodes`. When you add a new success code, add it to that list and handle it after the call.
 - `$ErrorActionPreference = "Stop"` applies to the whole script. Expected failures use `-ErrorAction SilentlyContinue` or try/catch. Anything unexpected reaches the top-level `catch` and ends with exit code 1.
 - A deferral ("try again tomorrow") sets `$script:retryNeeded = $true`. It does not throw. A restart need sets `$script:vendorRestartRequired`.
-- Installers must pass an Authenticode check (`Test-InstallerSignature`: signer must match `Dell`, or `HP Inc|Hewlett-Packard`) while `$enforceInstallerSignature` is true.
+- Installers must pass an Authenticode check (`Test-InstallerSignature`: signer must match `Dell`, or `HP Inc|Hewlett-Packard`; the Lenovo installer and SU Helper setup must match `Lenovo`) while `$enforceInstallerSignature` is true.
 - `$networkLogFolderPath` is an internal UNC path for one organization. If the share is unreachable, the script logs a warning and continues.
-- To update a vendor tool version, change `$dellInstallerName`/`$hpInstallerName` (and `$dcuMinimumVersion` if needed) and replace the installer file in the repo.
+- To update a vendor tool version, change `$dellInstallerName`/`$hpInstallerName` (Lenovo: replace the `LenovoCommercialVantage\` folder contents) (and `$dcuMinimumVersion` if needed) and replace the installer file in the repo.
 - Build native command lines with single-quoted `-f` format strings, for example `'/scan -outputLog="{0}"' -f $logPath`. Don't use backtick-escaped quotes.
 
 ## Exceptions to the style guide below
@@ -90,7 +102,7 @@ The script follows the PowerShell style guide below, which applies in full, exce
 - **Credentials:** the BIOS password is a plain `[string]` and not a `[PSCredential]`. It is hardcoded once for deployment, stored DPAPI-encrypted, and passed to vendor tools that only accept plain text.
 - **Helpers read script-scope settings** (`$logPath`, `$permanentFolderPath` and the like) directly, because they are a single script's constants. Pass in values that vary per call, such as `-Force`, as parameters.
 - **`SupportsShouldProcess`:** the functions that change state (`Set-LockedFolderAcl`, `Remove-DellPasswordCache`, `Initialize-BiosPassword`, `Install-PermanentFile`, `Register-RecurringTask`) support it, but the script itself does not take `-WhatIf`.
-- **Checks before finishing a change:** all lines must be at most 115 characters, `Invoke-ScriptAnalyzer` must report no findings, and the script must parse in Windows PowerShell 5.1.
+- **Checks before finishing a change:** all lines must be at most 115 characters, `Invoke-ScriptAnalyzer` must report no findings, and the script must parse in Windows PowerShell 5.1, and `tests\Invoke-Test.ps1` must pass.
 
 ---
 applyTo: '**/*.ps1,**/*.psm1,**/*.psd1'

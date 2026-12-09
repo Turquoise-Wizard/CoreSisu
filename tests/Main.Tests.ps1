@@ -1,0 +1,167 @@
+BeforeAll {
+    . (Join-Path -Path $PSScriptRoot -ChildPath 'TestHelper.ps1')
+
+    $parseErrors = $null
+    $scriptAst = [System.Management.Automation.Language.Parser]::ParseFile(
+        $scriptUnderTestPath, [ref]$null, [ref]$parseErrors)
+    $mainTry = @($scriptAst.EndBlock.Statements |
+            Where-Object { $_ -is [System.Management.Automation.Language.TryStatementAst] })[0]
+
+    function Get-CommandAst {
+        param($Ast, [string]$Name)
+        @($Ast.FindAll({
+                    param($node)
+                    $node -is [System.Management.Automation.Language.CommandAst] -and
+                    $node.GetCommandName() -eq $Name
+                }, $true))
+    }
+
+    function Get-FirstOffset {
+        param($Ast, [string]$Name)
+        $found = Get-CommandAst -Ast $Ast -Name $Name
+        if ($found.Count -eq 0) {
+            return -1
+        }
+        $found[0].Extent.StartOffset
+    }
+
+    # Returns the if/elseif clause body whose condition text contains the given text.
+    function Get-BranchBody {
+        param($Ast, [string]$ConditionText, [int]$AfterOffset)
+        $ifAsts = @($Ast.FindAll({
+                    param($node)
+                    $node -is [System.Management.Automation.Language.IfStatementAst]
+                }, $true))
+        foreach ($ifAst in $ifAsts) {
+            foreach ($clause in $ifAst.Clauses) {
+                if ($clause.Item1.Extent.StartOffset -gt $AfterOffset -and
+                    $clause.Item1.Extent.Text -like "*$ConditionText*") {
+                    return $clause.Item2
+                }
+            }
+        }
+        return $null
+    }
+
+    # Only branches after the recurring task registration are vendor update branches.
+    $branchStart = (Get-CommandAst -Ast $mainTry.Body -Name 'Register-RecurringTask')[0].Extent.StartOffset
+    $lenovoBody = Get-BranchBody -Ast $mainTry.Body -ConditionText "'Lenovo'" -AfterOffset $branchStart
+}
+
+Describe 'Main block wiring' {
+    It 'has a main try block' {
+        $mainTry | Should -Not -BeNullOrEmpty
+    }
+
+    Context 'Order before the due check' {
+        It 'detects the vendor before the due check' {
+            $vendorOffset = Get-FirstOffset -Ast $mainTry.Body -Name 'Get-UpdateVendor'
+            $dueOffset = Get-FirstOffset -Ast $mainTry.Body -Name 'Test-UpdateDue'
+            $vendorOffset | Should -BeGreaterThan -1
+            $vendorOffset | Should -BeLessThan $dueOffset
+        }
+
+        It 'removes Lenovo apps between vendor detection and the due check' {
+            $vendorOffset = Get-FirstOffset -Ast $mainTry.Body -Name 'Get-UpdateVendor'
+            $removeOffset = Get-FirstOffset -Ast $mainTry.Body -Name 'Remove-LenovoVantageApp'
+            $dueOffset = Get-FirstOffset -Ast $mainTry.Body -Name 'Test-UpdateDue'
+            $removeOffset | Should -BeGreaterThan $vendorOffset
+            $removeOffset | Should -BeLessThan $dueOffset
+        }
+    }
+
+    Context 'Vendor branches' {
+        It 'keeps the Dell branch' {
+            Get-BranchBody -Ast $mainTry.Body -ConditionText "'Dell'" -AfterOffset $branchStart |
+                Should -Not -BeNullOrEmpty
+        }
+
+        It 'keeps the HP branch' {
+            Get-BranchBody -Ast $mainTry.Body -ConditionText "'HP'" -AfterOffset $branchStart |
+                Should -Not -BeNullOrEmpty
+        }
+
+        It 'has a Lenovo branch' {
+            $lenovoBody | Should -Not -BeNullOrEmpty
+        }
+    }
+
+    Context 'Lenovo branch' {
+        It 'calls the install, configuration and update functions in order' {
+            $installOffset = Get-FirstOffset -Ast $lenovoBody -Name 'Install-LenovoThinInstaller'
+            $configOffset = Get-FirstOffset -Ast $lenovoBody -Name 'Set-LenovoVantageConfiguration'
+            $updateOffset = Get-FirstOffset -Ast $lenovoBody -Name 'Invoke-LenovoUpdate'
+            $installOffset | Should -BeGreaterThan -1
+            $configOffset | Should -BeGreaterThan $installOffset
+            $updateOffset | Should -BeGreaterThan $configOffset
+        }
+
+        It 'does not wrap the ThinInstaller install in a try statement' {
+            $installCall = (Get-CommandAst -Ast $lenovoBody -Name 'Install-LenovoThinInstaller')[0]
+            $parent = $installCall.Parent
+            $insideTry = $false
+            while ($parent -and $parent -ne $lenovoBody) {
+                if ($parent -is [System.Management.Automation.Language.TryStatementAst]) {
+                    $insideTry = $true
+                }
+                $parent = $parent.Parent
+            }
+            $insideTry | Should -BeFalse
+        }
+
+        It 'treats Set-LenovoVantageConfiguration as best effort' {
+            $configCall = (Get-CommandAst -Ast $lenovoBody -Name 'Set-LenovoVantageConfiguration')[0]
+            $tryAst = $configCall.Parent
+            while ($tryAst -and $tryAst -isnot [System.Management.Automation.Language.TryStatementAst]) {
+                $tryAst = $tryAst.Parent
+            }
+            $tryAst | Should -Not -BeNullOrEmpty
+            $tryAst.Body.Extent.Text | Should -Match 'Set-LenovoVantageConfiguration'
+            $tryAst.CatchClauses.Count | Should -Be 1
+            $catchAst = $tryAst.CatchClauses[0].Body
+            $throwAsts = $catchAst.FindAll({
+                    param($node)
+                    $node -is [System.Management.Automation.Language.ThrowStatementAst]
+                }, $true)
+            @($throwAsts).Count | Should -Be 0
+            $catchAst.Extent.Text | Should -Match '\$errorRecord = \$_'
+            $catchAst.Extent.Text | Should -Match 'WARNING'
+            $catchAst.Extent.Text | Should -Match '\$errorRecord\.Exception\.Message'
+            $catchAst.Extent.Text | Should -Not -Match 'retryNeeded'
+        }
+
+        It 'saves the restart marker and rethrows when Invoke-LenovoUpdate fails' {
+            $updateCall = (Get-CommandAst -Ast $lenovoBody -Name 'Invoke-LenovoUpdate')[0]
+            $tryAst = $updateCall.Parent
+            while ($tryAst -and $tryAst -isnot [System.Management.Automation.Language.TryStatementAst]) {
+                $tryAst = $tryAst.Parent
+            }
+            $tryAst | Should -Not -BeNullOrEmpty
+            $tryAst.CatchClauses.Count | Should -Be 1
+            $catchAst = $tryAst.CatchClauses[0].Body
+            $restartOffset = Get-FirstOffset -Ast $catchAst -Name 'Test-PendingRestart'
+            $restartOffset | Should -BeGreaterThan -1
+            $throwAsts = @($catchAst.FindAll({
+                        param($node)
+                        $node -is [System.Management.Automation.Language.ThrowStatementAst]
+                    }, $true))
+            $throwAsts.Count | Should -Be 1
+            $throwAsts[0].Extent.StartOffset | Should -BeGreaterThan $restartOffset
+            $catchAst.Extent.Text | Should -Match 'throw \$errorRecord'
+        }
+
+        It 'only updates when power is ready and otherwise defers' {
+            $lenovoBody.Extent.Text | Should -Match '\$powerReady'
+            $lenovoBody.Extent.Text |
+                Should -Match 'Lenovo update application was skipped until AC power and battery'
+            $lenovoBody.Extent.Text | Should -Match '\$script:retryNeeded = \$true'
+        }
+    }
+
+    It 'still runs Test-PendingRestart after the vendor branches' {
+        $lastBranchOffset = $lenovoBody.Extent.EndOffset
+        $restartCalls = Get-CommandAst -Ast $mainTry.Body -Name 'Test-PendingRestart'
+        @($restartCalls | Where-Object { $_.Extent.StartOffset -gt $lastBranchOffset }).Count |
+            Should -BeGreaterThan 0
+    }
+}

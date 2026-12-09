@@ -1,15 +1,16 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    Installs the vendor update tool (Dell Command | Update or HP Image Assistant) and applies all
-    available updates (BIOS, firmware, drivers) silently, WITHOUT restarting the computer.
+    Installs the vendor update tool (Dell Command | Update, HP Image Assistant or Lenovo Commercial
+    Vantage) and applies all available updates (BIOS, firmware, drivers) silently, WITHOUT restarting
+    the computer.
 
 .DESCRIPTION
     DEPLOYMENT RUN (script started from SCCM / a share / USB, i.e. not from the saved copy)
       - The real BIOS password must be filled in below and the vendor installers must be next to the script.
       - Locks C:\ProgramData\Manufacturer-Updates to SYSTEM + Administrators.
       - Stores the BIOS password there (DPAPI, machine-bound) and saves a copy of this script WITHOUT the
-        password.
+        password. Lenovo's tools take no BIOS password, so Lenovo machines do not use it.
       - Registers a daily SYSTEM task that runs the saved copy, then runs the updates once right away.
 
     SCHEDULED RUNS (saved copy)
@@ -2020,7 +2021,7 @@ try {
             $script:retryNeeded = $true
         }
     }
-    else {
+    elseif ($vendor -eq 'HP') {
         $hpiaPath = Find-Hpia
         if (-not $hpiaPath) {
             $hpInstallerPath = Resolve-InstallerPath -FileName $hpInstallerName -Label 'HP Image Assistant'
@@ -2087,6 +2088,39 @@ try {
         else {
             Write-UpdateLog -Level 'WARNING' -Message (
                 'HP update application was skipped until AC power and battery conditions are satisfied.'
+            )
+            $script:retryNeeded = $true
+        }
+    }
+    elseif ($vendor -eq 'Lenovo') {
+        Install-LenovoThinInstaller
+
+        # Best effort: a failure here must not stop the updates themselves.
+        try {
+            Set-LenovoVantageConfiguration
+        }
+        catch {
+            $errorRecord = $_
+            Write-UpdateLog -Level 'WARNING' -Message (
+                "Lenovo's own update tasks or logging could not be configured: " +
+                $errorRecord.Exception.Message
+            )
+        }
+
+        if ($powerReady) {
+            try {
+                Invoke-LenovoUpdate
+            }
+            catch {
+                # Keep the restart marker for packages that succeeded while another failed.
+                $errorRecord = $_
+                Test-PendingRestart -VendorRestartRequired:$script:vendorRestartRequired | Out-Null
+                throw $errorRecord
+            }
+        }
+        else {
+            Write-UpdateLog -Level 'WARNING' -Message (
+                'Lenovo update application was skipped until AC power and battery conditions are satisfied.'
             )
             $script:retryNeeded = $true
         }
