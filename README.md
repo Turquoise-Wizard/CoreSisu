@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/asd.png" alt="CoreSisu" width="1340" />
+<img src="assets/Banner.png" alt="CoreSisu" width="1340" />
 
 **Lightweight package that goes in, updates, gets out.**
 
@@ -35,9 +35,9 @@ Deploy from anywhere, kick back and watch the logs roll in.
 
 | Vendor | Underlying Engine | Supported Updates |
 | :--- | :--- | :--- |
-| **Dell** | Dell Command \| Update (`dcu-cli.exe`) | BIOS, UEFI, Firmware, Docks, Thunderbolt |
-| **HP** | HP Image Assistant (`HPImageAssistant.exe`) / CMSL | System BIOS, UEFI, Critical Drivers, Firmware |
-| **Lenovo** | Lenovo Commercial Vantage / `LSUClient` | BIOS, UEFI, Embedded Controller, Intel ME |
+| **Dell** | Dell Command \| Update (`dcu-cli.exe`) | BIOS, Firmware, Drivers, Docks, Thunderbolt |
+| **HP** | HP Image Assistant (`HPImageAssistant.exe`) / CMSL | BIOS, Firmware, Drivers, Critical Drivers, Firmware |
+| **Lenovo** | Lenovo Commercial Vantage / `LSUClient` | BIOS, Firmware, Drivers, Embedded Controller, Intel ME |
 
 > **Note:** On Linux systems, CoreSisu wraps `fwupd` (`fwupdmgr`) to pull verified LVFS capsules across all three vendors.
 
@@ -46,7 +46,7 @@ Deploy from anywhere, kick back and watch the logs roll in.
 ### 1. Clone the repository
 
 ```bash
-git clone https://github.com/yourusername/coresisu.git
+git clone https://github.com/Turquoise-Wizard/Update-Firmware.git
 ```
 ### 2. Run an interactive scan (Dry Run)
 Check which BIOS and firmware updates are available without installing them:
