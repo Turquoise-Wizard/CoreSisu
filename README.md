@@ -15,14 +15,12 @@
 
 ---
 
-> [!WARNING]
 ## ⚡ Why CoreSisu?
 
 **CoreSisu** combines low-level hardware management with Finnish *sisu* (unyielding grit)—automatically detecting the host manufacturer via SMBIOS/WMI, bootstrapping the official vendor CLI engine silently, and pushing through critical BIOS, UEFI, Thunderbolt, firmware and driver updates in one resilient pass.
 
 Deploy from anywhere, kick back and watch the logs roll in...
 
-> [!TIP]
 ## 🚀 Features
 
 - [x]  **Auto-Vendor Detection:** Queries system BIOS/baseboard info to route execution to Dell, HP, or Lenovo pipelines automatically.
@@ -31,7 +29,6 @@ Deploy from anywhere, kick back and watch the logs roll in...
 - [x]  **BitLocker Aware:** Safely suspends BitLocker protection for 1 reboot cycle prior to flashing UEFI/BIOS, preventing recovery key lockouts.
 - [x]  **Structured Logging:** Outputs clean JSON and plain-text transcripts for easy auditing and compliance reporting.
 
-> [!NOTE]
 ## 🏭 Supported Vendors
 
 | Vendor | Underlying Engine | Supported Updates |
@@ -42,7 +39,6 @@ Deploy from anywhere, kick back and watch the logs roll in...
 
 > **Note:** On Linux systems, CoreSisu wraps `fwupd` (`fwupdmgr`) to pull verified LVFS capsules across all three vendors.
 
-> [!IMPORTANT]
 ## 🛠 Quick Start
 
 ### 1. Clone the repository
@@ -50,21 +46,19 @@ Deploy from anywhere, kick back and watch the logs roll in...
 ```bash
 git clone https://github.com/yourusername/coresisu.git
 ```
-
 ### 2. Run an interactive scan (Dry Run)
 Check which BIOS and firmware updates are available without installing them:
 
 ```powershell
 .\Invoke-CoreSisu.ps1 -ScanOnly
 ```
-
 ### 3. Deploy updates silently
 Apply all critical BIOS and firmware updates and defer reboot to the user:
 
 ```powershell
 .\Invoke-CoreSisu.ps1 -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass
 ```
-> [!CAUTION]
+
 ## 🎛 CLI Flags
 
 | Flag | Type | Default | Description |
