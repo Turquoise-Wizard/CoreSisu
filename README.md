@@ -1,5 +1,83 @@
 <div align="center">
 
-<img src="assets/banner.svg" alt="CoreSisu" width="600" />
+<img src="assets/banner.jpeg" alt="CoreSisu" width="760" />
 
-**Automated, zero-touch BIOS, UEFI and firmware updater for Dell, HP, and Lenovo machines.**
+**Automated zero-touch BIOS/UEFI and firmware updater for Dell, HP, and Lenovo machines.**
+</div>
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-00ff9d.svg?style=for-the-badge)](LICENSE)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-0078D6?style=for-the-badge&logo=windows)](#prerequisites)
+[![Vendors](https://img.shields.io/badge/Vendors-Dell%20%7C%20HP%20%7C%20Lenovo-ff4b4b?style=for-the-badge)](#supported-vendors)
+[![Shell](https://img.shields.io/badge/PowerShell-5.1%2B%20%2F%207-5391FE?style=for-the-badge&logo=powershell)](#usage)
+
+[Features](#-features) • [Supported Vendors](#-supported-vendors) • [Quick Start](#-quick-start) • [CLI Flags](#-cli-flags) • [Safety Checks](#-safety-checks)
+
+---
+
+## ⚡ Why <img src="assets/banner.svg" alt="CoreSisu" height="22" align="absmiddle" /> (YdinSisu)?
+
+Managing firmware across a mixed-vendor hardware fleet shouldn't require three different GUIs, manual driver hunting, or babysitting progress bars. **CoreSisu** combines low-level hardware management with Finnish *sisu* (unyielding grit)—automatically detecting the host manufacturer via SMBIOS/WMI, bootstrapping the official vendor CLI engine silently, and pushing through critical BIOS, UEFI, Thunderbolt, and dock firmware updates in one resilient pass.
+
+## 🚀 Features
+
+* **Auto-Vendor Detection:** Queries system BIOS/baseboard info to route execution to Dell, HP, or Lenovo pipelines automatically.
+* **Silent & Zero-Touch:** Built for RMM tools (Intune, SCCM, NinjaOne, Ansible) with full headless execution.
+* **Pre-Flight Safety Guards:** Automatically aborts if AC power is disconnected, battery is below 30%, or BitLocker suspension fails.
+* **BitLocker Aware:** Safely suspends BitLocker protection for 1 reboot cycle prior to flashing UEFI/BIOS, preventing recovery key lockouts.
+* **Structured Logging:** Outputs clean JSON and plain-text transcripts for easy auditing and compliance reporting.
+
+## 🏭 Supported Vendors
+
+| Vendor | Underlying Engine | Supported Updates |
+| :--- | :--- | :--- |
+| **Dell** | Dell Command \| Update (`dcu-cli.exe`) | BIOS, UEFI, Firmware, Docks, Thunderbolt |
+| **HP** | HP Image Assistant (`HPImageAssistant.exe`) / CMSL | System BIOS, UEFI, Critical Drivers, Firmware |
+| **Lenovo** | Lenovo Commercial Vantage / `LSUClient` | BIOS, UEFI, Embedded Controller, Intel ME |
+
+> **Note:** On Linux systems, CoreSisu seamlessly wraps `fwupd` (`fwupdmgr`) to pull verified LVFS capsules across all three vendors.
+
+## 🛠 Quick Start
+
+### 1. Clone the repository
+
+```bash
+git clone [https://github.com/yourusername/coresisu.git](https://github.com/yourusername/coresisu.git)
+cd coresisu
+
+### 2. Run an interactive scan (Dry Run)
+Check which BIOS and firmware updates are available without installing them:
+```powershell
+.\Invoke-CoreSisu.ps1 -ScanOnly
+
+### 3. Deploy updates silently
+Apply all critical BIOS and firmware updates and defer reboot to the user:
+```powershell
+.\Invoke-CoreSisu.ps1 -Silent -AutoSuspendBitLocker -RebootBehavior Defer
+
+## 🎛 CLI Flags
+
+| Flag | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `-ScanOnly` | `switch` | `false` | Audits current BIOS and firmware versions against vendor catalogs without installing anything. |
+| `-Silent` | `switch` | `false` | Suppresses interactive prompts and vendor UI windows for headless/RMM runs. |
+| `-IncludeDrivers` | `switch` | `false` | Expands updates beyond BIOS/UEFI to include chipset, Wi-Fi, and dock drivers. |
+| `-AutoSuspendBitLocker` | `switch` | `false` | Suspends BitLocker for one reboot cycle when a BIOS update is queued. |
+| `-RebootBehavior` | `string` | `Defer` | Controls reboot handling after updates: `Force`, `Defer`, or `None`. |
+| `-LogPath` | `string` | `C:\ProgramData\CoreSisu\Logs` | Directory where `.log` and `.json` execution reports are saved. |
+
+## 🛡 Safety Checks
+
+Flashing firmware carries inherent risk. Before executing any write operation, **CoreSisu** enforces pre-flight checks to prevent bricked devices or recovery lockouts:
+
+1. **Admin / Root Verification** — Exits immediately with code `1001` if not running with elevated privileges.
+2. **AC Power Check** — Confirms the system is connected to mains power (`BatteryStatus == 2`).
+3. **Battery Threshold** — Requires at least `30%` battery charge even while plugged into AC power.
+4. **Checksum & Source Validation** — Uses only vendor-signed catalogs and HTTPS endpoints.
+
+## 🤝 Contributing
+
+Contributions and pull requests are welcome! Whether you are adding support for additional OEMs (such as ASUS, Fujitsu, or Microsoft Surface), improving vendor CLI handling, or refining Linux `fwupd` parsing:
+
+1. **Open an issue first** to share your idea or reproduction details and align on the approach.
+2. **Fork & branch** from `main` with a clear, descriptive branch name.
+3. **Test & submit a PR** including clear usage notes and safety considerations.
