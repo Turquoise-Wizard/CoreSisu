@@ -3,6 +3,7 @@
 <img src="assets/asd.png" alt="CoreSisu" width="1280" />
 
 **Automated zero-touch BIOS/UEFI, firmware and driver updater for Dell, HP, and Lenovo machines.**
+**Lightweight package that goes in, installs and gets out.**
 
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-0078D6?style=for-the-badge&logo=windows)](#prerequisites)
 [![Vendors](https://img.shields.io/badge/Vendors-Dell%20%7C%20HP%20%7C%20Lenovo-ff4b4b?style=for-the-badge)](#supported-vendors)
@@ -13,13 +14,13 @@
 
 </div>
 
----
+--- 
 
 ## ⚡ Why CoreSisu?
 
-**CoreSisu** combines low-level hardware management with Finnish *sisu* (unyielding grit)—automatically detecting the host manufacturer via SMBIOS/WMI, bootstrapping the official vendor CLI engine silently, and pushing through critical BIOS, UEFI, Thunderbolt, firmware and driver updates in one resilient pass.
+**CoreSisu** combines hardware management with Finnish *sisu* automatically detecting the host manufacturer via SMBIOS/WMI, bootstrapping the official vendor CLI engine silently, and pushing through critical BIOS, UEFI, Thunderbolt, firmware and driver updates in one resilient pass.
 
-Deploy from anywhere, kick back and watch the logs roll in...
+Deploy from anywhere, kick back and watch the logs roll in.
 
 ## 🚀 Features
 
@@ -66,7 +67,7 @@ Apply all critical BIOS and firmware updates and defer reboot to the user:
 | `-ScanOnly` | `switch` | `false` | Audits current BIOS and firmware versions against vendor catalogs without installing anything. |
 | `-Silent` | `switch` | `false` | Suppresses interactive prompts and vendor UI windows for headless/RMM runs. |
 | `-IncludeDrivers` | `switch` | `false` | Expands updates beyond BIOS/UEFI to include chipset, Wi-Fi, and dock drivers. |
-| `-SuspendBitLocker` | `switch` | `false` | Suspends BitLocker for one reboot cycle when a BIOS update is queued. |
+| `-SusBitLocker` | `switch` | `false` | Suspends BitLocker for one reboot cycle when a BIOS update is queued. |
 | `-RebootBehavior` | `string` | `Defer` | Controls reboot handling after updates: `Force`, `Defer`, or `None`. |
 | `-LogPath` | `string` | `C:\ProgramData\CoreSisu\Logs` | Directory where `.log` and `.json` execution reports are saved. |
 
@@ -75,9 +76,11 @@ Apply all critical BIOS and firmware updates and defer reboot to the user:
 Flashing firmware carries inherent risk. Before executing any write operation, **CoreSisu** enforces pre-flight checks to prevent bricked devices or recovery lockouts:
 
 1. **Admin / Root Verification** — Exits immediately with code `1001` if not running with elevated privileges.
-2. **AC Power Check** — Confirms the system is connected to mains power (`BatteryStatus == 2`).
-3. **Battery Threshold** — Requires at least `30%` battery charge even while plugged into AC power.
-4. **Checksum & Source Validation** — Uses only vendor-signed catalogs and HTTPS endpoints.
+2. **Waits for other installs** - Delays scan/install/restart if there's another updates or restarts pending and continues later, all logged.
+3. **AC Power Check** — Confirms the system is connected to charger/power (`BatteryStatus == 2`).
+4. **Battery Threshold** — Requires at least `30%` battery charge even while plugged into AC power.
+5. **Doesn't force restarts** - Installs updates and lets end user decide when to restart.
+6. **Checksum & Source Validation** — Uses only vendor-signed catalogs and HTTPS endpoints.
 
 ## 🤝 Contributing
 
