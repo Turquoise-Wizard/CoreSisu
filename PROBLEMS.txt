@@ -1,0 +1,71 @@
+KNOWN PROBLEMS - branch lenovo-support (as of 2026-12-09, after Task 5, commit ac2f3d8)
+=====================================================================================
+
+None of these block the remaining tasks. Reviewers deferred them to the final whole-branch
+review, which decides which ones must be fixed before merge.
+
+A. NOT YET WORKING
+------------------
+A1. The Lenovo branch is not wired into the main flow yet (plan Task 8). Today a Lenovo
+    machine is detected and its apps are removed, but no firmware updates are installed.
+    Do not deploy this branch to Lenovo machines yet.
+A2. Tasks 6 and 7 are not implemented: disabling Lenovo's own update tasks and file
+    logging (6), and running SU Helper and evaluating the results (7).
+A3. Nothing has been tested on a real Lenovo. Everything Lenovo-specific is built from
+    documentation and the Enterprise Package files.
+
+B. MUST BE CHECKED ON A REAL LENOVO (plan Task 9, plus these extra items)
+-----------------------------------------------------------------------
+B1. LenovoCommercialVantage\config.json still refers to the AppPackage\ files that were
+    deleted (bundle, license, dependencies). The ThinInstaller install may fail because
+    of it. Plan Task 9 step 1 says how to fix it.
+B2. Is "VantageService" the right service name for a ThinInstaller install?
+B3. Do the "Lenovo Now" and "Lenovo Service Bridge" uninstallers really run silently with
+    Inno switches (/VERYSILENT /SUPPRESSMSGBOXES /NORESTART)? If not, they could show a
+    window in session 0 and hang until the 30-minute timeout.
+B4. Does "Uninstall -Vantage" leave the hardware utilities alone (hotkeys, Lenovo System
+    Interface Foundation)?
+B5. Does Remove-AppxPackage -AllUsers work when run as SYSTEM on our Windows builds?
+B6. Does SU Helper return before its installs finish? What are the real WMI class,
+    property and Status names? Are the two Lenovo scheduled task names correct?
+B7. A BIOS update with BitLocker on: is BitLocker suspended, and is it back on after a
+    manual restart, without a recovery-key prompt?
+
+C. DEFERRED MINOR FINDINGS (code and tests)
+-------------------------------------------
+C1.  A deployment run that still has the placeholder password removes Lenovo apps BEFORE
+     the password check throws. Move the password check above vendor detection.
+C2.  On due days, the Lenovo removal log lines come before the "UpdateFirmware started"
+     header. On not-due days, the copied log has no run header at all.
+C3.  If the package folder is missing, or VantageService survives "Uninstall -Vantage",
+     a WARNING is written to the local log every day, including not-due days.
+C4.  "Uninstall -Vantage" accepts only exit code 0. A restart-style code is only logged as
+     a WARNING and does not set $script:vendorRestartRequired.
+C5.  A local $suHelperPath in Install-PermanentFile (the SuHelperSetup.exe path) shadows
+     the script setting with the same name. Rename it to $suHelperSetupPath.
+C6.  Install-LenovoThinInstaller logs nothing if VantageService is still missing after the
+     install. Add a WARNING.
+C7.  Wait-Process -Timeout applies per process, so with several InstallerHelper processes
+     the wait can exceed 30 minutes. In practice there is one, so the impact is negligible.
+C8.  Style: the blank-line spacing before Register-RecurringTask and after
+     Resolve-LenovoPackagePath is not two blank lines.
+C9.  tests\Vendor.Tests.ps1 lines 15 and 18 are 121 characters (limit 115), and there is a
+     duplicate $logPath assignment (the first one is dead).
+C10. tests\Deployment.Tests.ps1 uses generic names ($root, $folder).
+C11. tests\LenovoInstall.Tests.ps1 has an unused $script:installed = $false.
+C12. The test runner (tests\Invoke-Test.ps1) does not fail when the PSScriptAnalyzer test
+     is skipped, and the "loads without running main" test only checks the log length.
+C13. Missing tests:
+     - the main-block order (not due + something removed = log copied; not due + nothing
+       removed = silent; Dell/HP unchanged)
+     - Uninstall -Vantage triggered by the "Appx removed" branch
+     - the SuHelperSetup.exe-missing WARNING in Install-PermanentFile
+     - the InstallerHelper 30-minute timeout throw
+     - starting a stopped VantageService
+     - SU Helper present but the service missing
+
+D. OTHER
+--------
+D1. BPW.bin (probably an HP BIOS password file) is committed to the repo and no code
+    uses it. Treat it as sensitive.
+D2. The 30-day update interval should become 14 days (see TODO.md).
