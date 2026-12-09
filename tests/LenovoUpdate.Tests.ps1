@@ -123,6 +123,17 @@ Describe 'Invoke-LenovoUpdate' {
         $script:vendorRestartRequired | Should -BeTrue
     }
 
+    It 'suspends nothing and runs no update with -WhatIf' {
+        $script:historyBefore = @()
+        $script:historyScan = @(New-FakeUpdateRow -PackageID 'bios' -Status 'Available' -Title 'BIOS 1.2')
+        $script:historyAfter = @(New-FakeUpdateRow -PackageID 'bios' -Status 'Installed - Reboot required')
+        Invoke-LenovoUpdate -WhatIf
+        Should -Invoke -CommandName 'Suspend-BitLocker' -Times 0 -Exactly
+        Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 0 -Exactly -ParameterFilter {
+            $ArgumentList -like '*-autoupdate -reboottype*'
+        }
+    }
+
     It 'does not suspend BitLocker when protection is not On' {
         $script:protectionStatus = 'Off'
         $script:historyScan = @(New-FakeUpdateRow -PackageID 'bios' -Status 'Available' -Title 'BIOS 1.2')

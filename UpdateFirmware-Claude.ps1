@@ -1637,7 +1637,7 @@ function Invoke-LenovoUpdate {
     .EXAMPLE
     Invoke-LenovoUpdate
     #>
-    [CmdletBinding()]
+    [CmdletBinding(SupportsShouldProcess)]
     [OutputType([void])]
     param()
 
@@ -1679,8 +1679,14 @@ function Invoke-LenovoUpdate {
                     $errorRecord.Exception.Message
                 )
             }
-            if ($protectionStatus -eq 'On') {
-                Suspend-BitLocker -MountPoint $env:SystemDrive -RebootCount 1 | Out-Null
+            if ($protectionStatus -eq 'On' -and
+                $PSCmdlet.ShouldProcess($env:SystemDrive, 'Suspend BitLocker for one restart')) {
+                $suspendParameters = @{
+                    MountPoint  = $env:SystemDrive
+                    RebootCount = 1
+                    ErrorAction = 'Stop'
+                }
+                Suspend-BitLocker @suspendParameters | Out-Null
                 Write-UpdateLog -Level 'INFO' -Message (
                     "Suspended BitLocker on $($env:SystemDrive) for one restart (BIOS package pending)"
                 )
@@ -1698,6 +1704,9 @@ function Invoke-LenovoUpdate {
         Description      = 'Lenovo SU Helper update'
         AllowedExitCodes = 0, $lenovoBusyExitCode
         TimeoutMinutes   = 120
+    }
+    if (-not $PSCmdlet.ShouldProcess($suHelperPath, 'Apply Lenovo updates with SU Helper')) {
+        return
     }
     if ((Invoke-NativeProcess @updateParameters) -eq $lenovoBusyExitCode) {
         Write-UpdateLog -Level 'WARNING' -Message $busyMessage
