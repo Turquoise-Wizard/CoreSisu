@@ -1422,6 +1422,75 @@ function Remove-LenovoVantageApp {
     return $removedAnything
 }
 
+
+function Install-LenovoThinInstaller {
+    <#
+    .SYNOPSIS
+    Installs Lenovo Commercial Vantage in ThinInstaller mode, which provides SU Helper.
+
+    .DESCRIPTION
+    Does nothing when SU Helper and the Vantage service are already present. Otherwise it verifies the
+    signatures of the installer and SuHelperSetup.exe in the package folder, runs the installer with
+    'Install -ThinInstaller', waits for the Lenovo.Vantage.InstallerHelper process to finish (30 minutes
+    at most), checks that SU Helper exists and starts the Vantage service if it is not running.
+    Logs nothing when there is nothing to install.
+
+    .EXAMPLE
+    Install-LenovoThinInstaller
+
+    .OUTPUTS
+    None
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    [OutputType([void])]
+    param()
+
+    $vantageService = Get-Service -Name $lenovoServiceName -ErrorAction 'SilentlyContinue'
+    if ((Test-Path -LiteralPath $suHelperPath -PathType 'Leaf') -and $vantageService) {
+        return
+    }
+
+    $packagePath = Resolve-LenovoPackagePath
+    $installerPath = Join-Path -Path $packagePath -ChildPath $lenovoInstallerName
+    $suHelperSetupPath = Join-Path -Path $packagePath -ChildPath $lenovoSuHelperSetupRelativePath
+    Test-InstallerSignature -Path $installerPath -SignerPattern 'Lenovo'
+    Test-InstallerSignature -Path $suHelperSetupPath -SignerPattern 'Lenovo'
+
+    if (-not $PSCmdlet.ShouldProcess($installerPath, 'Install Lenovo Commercial Vantage (ThinInstaller)')) {
+        return
+    }
+
+    Write-UpdateLog -Level 'INFO' -Message 'Installing Lenovo Commercial Vantage in ThinInstaller mode'
+    $installParameters = @{
+        FilePath       = $installerPath
+        ArgumentList   = 'Install -ThinInstaller'
+        Description    = 'Lenovo Commercial Vantage ThinInstaller installation'
+        TimeoutMinutes = 30
+    }
+    Invoke-NativeProcess @installParameters | Out-Null
+
+    $helperProcesses = @(Get-Process -Name 'Lenovo.Vantage.InstallerHelper' -ErrorAction 'SilentlyContinue')
+    if ($helperProcesses.Count -gt 0) {
+        $helperProcesses | Wait-Process -Timeout (30 * 60) -ErrorAction 'SilentlyContinue'
+        $stillRunning = @(Get-Process -Name 'Lenovo.Vantage.InstallerHelper' -ErrorAction 'SilentlyContinue')
+        if ($stillRunning.Count -gt 0) {
+            throw 'Lenovo.Vantage.InstallerHelper is still running after 30 minutes.'
+        }
+    }
+
+    if (-not (Test-Path -LiteralPath $suHelperPath -PathType 'Leaf')) {
+        throw "SU Helper was not found after installation: $suHelperPath"
+    }
+
+    $vantageService = Get-Service -Name $lenovoServiceName -ErrorAction 'SilentlyContinue'
+    if ($vantageService -and $vantageService.Status -ne 'Running') {
+        Write-UpdateLog -Level 'INFO' -Message "Starting the $lenovoServiceName service"
+        Start-Service -Name $lenovoServiceName
+        $vantageService.WaitForStatus('Running', [timespan]::FromSeconds(60))
+    }
+}
+
+
 function Get-InstalledDcuVersion {
     <#
     .SYNOPSIS
