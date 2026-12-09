@@ -1,6 +1,5 @@
 BeforeAll {
     . (Join-Path -Path $PSScriptRoot -ChildPath 'TestHelper.ps1')
-    $logPath = Join-Path -Path 'TestDrive:' -ChildPath 'vendor-test.log'
     . (Get-UpdateFirmwareDefinition -ScriptPath $scriptUnderTestPath)
     $logPath = Join-Path -Path 'TestDrive:' -ChildPath 'vendor-test.log'
 }
@@ -9,10 +8,12 @@ Describe 'Get-UpdateVendor' {
     BeforeEach {
         $script:fakeManufacturer = 'Dell Inc.'
         $script:fakeVersion = ''
-        Mock -CommandName 'Get-CimInstance' -ParameterFilter { $ClassName -eq 'Win32_ComputerSystem' } -MockWith {
+        $systemFilter = { $ClassName -eq 'Win32_ComputerSystem' }
+        $productFilter = { $ClassName -eq 'Win32_ComputerSystemProduct' }
+        Mock -CommandName 'Get-CimInstance' -ParameterFilter $systemFilter -MockWith {
             [PSCustomObject]@{ Manufacturer = $script:fakeManufacturer }
         }
-        Mock -CommandName 'Get-CimInstance' -ParameterFilter { $ClassName -eq 'Win32_ComputerSystemProduct' } -MockWith {
+        Mock -CommandName 'Get-CimInstance' -ParameterFilter $productFilter -MockWith {
             [PSCustomObject]@{ Version = $script:fakeVersion }
         }
     }

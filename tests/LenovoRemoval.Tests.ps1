@@ -22,6 +22,7 @@ Describe 'Remove-LenovoVantageApp' {
         Mock -CommandName 'Get-ItemProperty' -MockWith { $script:fakeUninstall }
         Mock -CommandName 'Get-Service' -MockWith { $script:fakeService }
         Mock -CommandName 'Invoke-NativeProcess' -MockWith { 0 }
+        Mock -CommandName 'Test-InstallerSignature' -MockWith { }
     }
 
     It 'returns $false and logs nothing when nothing Lenovo is installed' {
@@ -148,5 +149,58 @@ Describe 'Remove-LenovoVantageApp' {
         )
         Remove-LenovoVantageApp | Should -BeTrue
         Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 1 -Exactly
+    }
+
+    It 'skips Uninstall -Vantage with a WARNING when the signature check fails' {
+        $packagePath = Join-Path -Path $sourceFolderPath -ChildPath $lenovoPackageFolderName
+        New-Item -ItemType 'Directory' -Path $packagePath -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path -Path $packagePath -ChildPath $lenovoInstallerName) -Value 'x'
+        New-Item -ItemType 'Directory' -Path $permanentFolderPath | Out-Null
+        $script:fakeService = [PSCustomObject]@{ Name = 'VantageService' }
+        Mock -CommandName 'Test-InstallerSignature' -MockWith { throw 'bad signature' }
+        { Remove-LenovoVantageApp } | Should -Not -Throw
+        Should -Invoke -CommandName 'Test-InstallerSignature' -Times 1 -Exactly -ParameterFilter {
+            $SignerPattern -eq 'Lenovo'
+        }
+        Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 0 -Exactly
+        Get-Content -LiteralPath $logPath -Raw | Should -Match 'WARNING.*Uninstall -Vantage failed.*bad signature'
+    }
+
+    It 'logs a WARNING and continues when listing Appx packages throws' {
+        Mock -CommandName 'Get-AppxPackage' -MockWith { throw 'appx service down' }
+        $script:fakeProvisioned = @([PSCustomObject]@{
+                DisplayName = 'E046963F.LenovoCompanion'
+                PackageName = 'prov_1'
+            })
+        $script:fakeUninstall = @([PSCustomObject]@{
+                DisplayName     = 'Lenovo Now'
+                UninstallString = 'MsiExec.exe /X{11111111-2222-3333-4444-555555555555}'
+            })
+        { Remove-LenovoVantageApp } | Should -Not -Throw
+        Get-Content -LiteralPath $logPath -Raw | Should -Match 'WARNING.*Could not list Appx package.*appx service down'
+        Should -Invoke -CommandName 'Remove-AppxProvisionedPackage' -Times 1 -Exactly
+        Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 1 -Exactly
+    }
+
+    It 'logs a WARNING and continues when listing provisioned packages throws' {
+        Mock -CommandName 'Get-AppxProvisionedPackage' -MockWith { throw 'dism failed' }
+        $script:fakeUninstall = @([PSCustomObject]@{
+                DisplayName     = 'Lenovo Now'
+                UninstallString = 'MsiExec.exe /X{11111111-2222-3333-4444-555555555555}'
+            })
+        { Remove-LenovoVantageApp } | Should -Not -Throw
+        Get-Content -LiteralPath $logPath -Raw | Should -Match 'WARNING.*provisioned Appx packages.*dism failed'
+        Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 1 -Exactly
+    }
+
+    It 'returns a single boolean when it removes a provisioned package' {
+        $script:fakeProvisioned = @([PSCustomObject]@{
+                DisplayName = 'E046963F.LenovoCompanion'
+                PackageName = 'prov_1'
+            })
+        Mock -CommandName 'Remove-AppxProvisionedPackage' -MockWith { [PSCustomObject]@{ RestartNeeded = $false } }
+        $result = @(Remove-LenovoVantageApp)
+        $result.Count | Should -Be 1
+        $result[0] | Should -BeTrue
     }
 }

@@ -97,7 +97,7 @@ $lenovoBusyExitCode = 2
 $lenovoUpdateClassNames = @('Lenovo_Updates', 'LenovoUpdates')
 $lenovoLogSourcePath = Join-Path -Path $env:ProgramData -ChildPath 'Lenovo\Vantage\Logs'
 $lenovoFailedStatusPattern = 'Fail'
-$lenovoInstalledStatusPattern = 'Installed'
+$lenovoInstalledStatusPattern = '^Installed'
 $lenovoRestartStatusPattern = 'Reboot|Restart'
 $lenovoBiosTitlePattern = 'BIOS|UEFI'
 $dcuPath = Join-Path -Path $env:SystemDrive -ChildPath 'Program Files\Dell\CommandUpdate\dcu-cli.exe'
@@ -562,6 +562,7 @@ function Resolve-LenovoPackagePath {
         'or next to the script.'
     )
 }
+
 
 function Initialize-BiosPassword {
     <#
@@ -1113,8 +1114,8 @@ function Install-PermanentFile {
             }
             Copy-Item @copyPackageParameters
             Write-UpdateLog -Level 'INFO' -Message "Copied package folder: $lenovoPackageFolderName"
-            $suHelperPath = Join-Path -Path $packageSourcePath -ChildPath $lenovoSuHelperSetupRelativePath
-            if (-not (Test-Path -LiteralPath $suHelperPath -PathType 'Leaf')) {
+            $suHelperSetupPath = Join-Path -Path $packageSourcePath -ChildPath $lenovoSuHelperSetupRelativePath
+            if (-not (Test-Path -LiteralPath $suHelperSetupPath -PathType 'Leaf')) {
                 Write-UpdateLog -Level 'WARNING' -Message (
                     "Package folder is missing $lenovoSuHelperSetupRelativePath; " +
                     'Lenovo System Update cannot be installed from it.'
@@ -1146,6 +1147,7 @@ function Install-PermanentFile {
         )
     }
 }
+
 
 function Register-RecurringTask {
     <#
@@ -1293,7 +1295,16 @@ function Remove-LenovoVantageApp {
     $removedAppx = $false
 
     foreach ($appxName in $lenovoAppxNames) {
-        $packages = @(Get-AppxPackage -AllUsers -Name $appxName -ErrorAction 'SilentlyContinue')
+        $packages = @()
+        try {
+            $packages = @(Get-AppxPackage -AllUsers -Name $appxName -ErrorAction 'Stop')
+        }
+        catch {
+            $errorRecord = $_
+            Write-UpdateLog -Level 'WARNING' -Message (
+                "Could not list Appx package ${appxName}: $($errorRecord.Exception.Message)"
+            )
+        }
         foreach ($package in $packages) {
             if ($PSCmdlet.ShouldProcess($package.PackageFullName, 'Remove Appx package')) {
                 $removedAnything = $true
@@ -1312,10 +1323,19 @@ function Remove-LenovoVantageApp {
         }
     }
 
-    $provisionedPackages = @(
-        Get-AppxProvisionedPackage -Online -ErrorAction 'SilentlyContinue' |
-            Where-Object { $_.DisplayName -in $lenovoAppxNames }
-    )
+    $provisionedPackages = @()
+    try {
+        $provisionedPackages = @(
+            Get-AppxProvisionedPackage -Online -ErrorAction 'Stop' |
+                Where-Object { $_.DisplayName -in $lenovoAppxNames }
+        )
+    }
+    catch {
+        $errorRecord = $_
+        Write-UpdateLog -Level 'WARNING' -Message (
+            "Could not list provisioned Appx packages: $($errorRecord.Exception.Message)"
+        )
+    }
     foreach ($provisionedPackage in $provisionedPackages) {
         if ($PSCmdlet.ShouldProcess($provisionedPackage.PackageName, 'Remove provisioned Appx package')) {
             $removedAnything = $true
@@ -1328,7 +1348,7 @@ function Remove-LenovoVantageApp {
                     PackageName = $provisionedPackage.PackageName
                     ErrorAction = 'Stop'
                 }
-                Remove-AppxProvisionedPackage @removeProvisionedParameters
+                Remove-AppxProvisionedPackage @removeProvisionedParameters | Out-Null
             }
             catch {
                 $errorRecord = $_
@@ -1423,6 +1443,7 @@ function Remove-LenovoVantageApp {
             $removedAnything = $true
             Write-UpdateLog -Level 'INFO' -Message 'Removing the Lenovo Vantage service (Uninstall -Vantage)'
             try {
+                Test-InstallerSignature -Path $installerPath -SignerPattern 'Lenovo'
                 $vantageParameters = @{
                     FilePath       = $installerPath
                     ArgumentList   = 'Uninstall -Vantage'
@@ -1509,6 +1530,11 @@ function Install-LenovoThinInstaller {
         Start-Service -Name $lenovoServiceName
         $vantageService.WaitForStatus('Running', [timespan]::FromSeconds(60))
     }
+    elseif (-not $vantageService) {
+        Write-UpdateLog -Level 'WARNING' -Message (
+            "The $lenovoServiceName service was not found after the Lenovo installation"
+        )
+    }
 }
 
 
@@ -1570,7 +1596,6 @@ function Set-LenovoVantageConfiguration {
 }
 
 
-
 function Get-LenovoUpdateHistory {
     <#
     .SYNOPSIS
@@ -1624,6 +1649,59 @@ function Get-LenovoUpdateHistory {
 }
 
 
+function Copy-LenovoLog {
+    <#
+    .SYNOPSIS
+    Copies Lenovo's own log files to the log folder, best effort.
+
+    .DESCRIPTION
+    Copies every *.log file under $lenovoLogSourcePath to the log folder with a computer name prefix so
+    Copy-UpdateLog sends them to the share. Each file has its own try/catch, so one locked file does not
+    stop the rest. A failure is logged as a WARNING and never thrown.
+
+    .EXAMPLE
+    Copy-LenovoLog
+
+    .OUTPUTS
+    None
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    [OutputType([void])]
+    param()
+
+    if (-not (Test-Path -LiteralPath $lenovoLogSourcePath)) {
+        return
+    }
+    try {
+        $logFiles = @(Get-ChildItem -LiteralPath $lenovoLogSourcePath -Filter '*.log' -Recurse -File)
+    }
+    catch {
+        $errorRecord = $_
+        Write-UpdateLog -Level 'WARNING' -Message (
+            "Lenovo logs could not be listed: $($errorRecord.Exception.Message)"
+        )
+        return
+    }
+    foreach ($logFile in $logFiles) {
+        try {
+            $copyName = "$computerName-Lenovo-$($logFile.Name)"
+            $copyParameters = @{
+                LiteralPath = $logFile.FullName
+                Destination = Join-Path -Path $logFolderPath -ChildPath $copyName
+                Force       = $true
+            }
+            Copy-Item @copyParameters
+        }
+        catch {
+            $errorRecord = $_
+            Write-UpdateLog -Level 'WARNING' -Message (
+                "Lenovo log $($logFile.Name) could not be copied: $($errorRecord.Exception.Message)"
+            )
+        }
+    }
+}
+
+
 function Invoke-LenovoUpdate {
     <#
     .SYNOPSIS
@@ -1633,7 +1711,10 @@ function Invoke-LenovoUpdate {
     Takes a history snapshot, optionally suspends BitLocker for one restart when a BIOS package is pending,
     runs SU Helper with -noreboot and compares the history afterwards. Sets $script:retryNeeded when SU
     Helper is busy and $script:vendorRestartRequired when a package needs a restart. Throws when a package
-    failed. The caller checks Test-BiosUpdatePower first.
+    failed. When this run suspended BitLocker but no BIOS package ended up installed or waiting for a
+    restart (SU Helper busy, an error, a failed or unchanged BIOS row), BitLocker is resumed again so it
+    is not left unprotected. Lenovo's own logs are copied in every case. The caller checks
+    Test-BiosUpdatePower first.
 
     .EXAMPLE
     Invoke-LenovoUpdate
@@ -1644,136 +1725,157 @@ function Invoke-LenovoUpdate {
 
     $baseline = @(Get-LenovoUpdateHistory)
     $busyMessage = 'SU Helper is busy; the Lenovo update is retried later'
+    $suspendedByThisRun = $false
+    $changedRows = [System.Collections.Generic.List[object]]::new()
 
-    if ($lenovoSuspendBitLockerForBios) {
-        $scanParameters = @{
+    try {
+        if ($lenovoSuspendBitLockerForBios) {
+            $scanParameters = @{
+                FilePath         = $suHelperPath
+                ArgumentList     = '-autoupdate -scanonly'
+                Description      = 'Lenovo SU Helper scan'
+                AllowedExitCodes = 0, $lenovoBusyExitCode
+                TimeoutMinutes   = 120
+            }
+            if ((Invoke-NativeProcess @scanParameters) -eq $lenovoBusyExitCode) {
+                Write-UpdateLog -Level 'WARNING' -Message $busyMessage
+                $script:retryNeeded = $true
+                return
+            }
+
+            # The scan adds the available packages to the history; this snapshot is the diff baseline.
+            $baseline = @(Get-LenovoUpdateHistory)
+            $biosPending = @(
+                $baseline | Where-Object {
+                    $_.Title -match $lenovoBiosTitlePattern -and
+                    [string]$_.Status -notmatch $lenovoInstalledStatusPattern
+                }
+            )
+            if ($biosPending.Count -gt 0) {
+                $protectionStatus = $null
+                try {
+                    $volume = Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction 'Stop'
+                    $protectionStatus = [string]$volume.ProtectionStatus
+                }
+                catch {
+                    $errorRecord = $_
+                    Write-UpdateLog -Level 'INFO' -Message (
+                        'BitLocker status could not be read, BitLocker is not suspended: ' +
+                        $errorRecord.Exception.Message
+                    )
+                }
+                if ($protectionStatus -eq 'On' -and
+                    $PSCmdlet.ShouldProcess($env:SystemDrive, 'Suspend BitLocker for one restart')) {
+                    $suspendParameters = @{
+                        MountPoint  = $env:SystemDrive
+                        RebootCount = 1
+                        ErrorAction = 'Stop'
+                    }
+                    Suspend-BitLocker @suspendParameters | Out-Null
+                    $suspendedByThisRun = $true
+                    Write-UpdateLog -Level 'INFO' -Message (
+                        "Suspended BitLocker on $($env:SystemDrive) for one restart (BIOS package pending)"
+                    )
+                }
+            }
+        }
+
+        $updateArguments = '-autoupdate -reboottype {0} -noreboot' -f $lenovoRebootTypes
+        if (-not $lenovoSuspendBitLockerForBios) {
+            $updateArguments += ' -packagetype {0}' -f $lenovoNonBiosPackageTypes
+        }
+        $updateParameters = @{
             FilePath         = $suHelperPath
-            ArgumentList     = '-autoupdate -scanonly'
-            Description      = 'Lenovo SU Helper scan'
+            ArgumentList     = $updateArguments
+            Description      = 'Lenovo SU Helper update'
             AllowedExitCodes = 0, $lenovoBusyExitCode
             TimeoutMinutes   = 120
         }
-        if ((Invoke-NativeProcess @scanParameters) -eq $lenovoBusyExitCode) {
+        if (-not $PSCmdlet.ShouldProcess($suHelperPath, 'Apply Lenovo updates with SU Helper')) {
+            return
+        }
+        if ((Invoke-NativeProcess @updateParameters) -eq $lenovoBusyExitCode) {
             Write-UpdateLog -Level 'WARNING' -Message $busyMessage
             $script:retryNeeded = $true
             return
         }
 
-        # The scan adds the available packages to the history; this snapshot is the diff baseline.
-        $baseline = @(Get-LenovoUpdateHistory)
-        $biosPending = @(
-            $baseline | Where-Object {
-                $_.Title -match $lenovoBiosTitlePattern -and
-                [string]$_.Status -notmatch $lenovoInstalledStatusPattern
+        $baselineStatus = @{}
+        foreach ($row in $baseline) {
+            $baselineStatus[[string]$row.PackageID] = [string]$row.Status
+        }
+        $unchangedRows = [System.Collections.Generic.List[object]]::new()
+        foreach ($row in @(Get-LenovoUpdateHistory)) {
+            $packageId = [string]$row.PackageID
+            if ($baselineStatus.ContainsKey($packageId) -and
+                $baselineStatus[$packageId] -eq [string]$row.Status) {
+                $unchangedRows.Add($row)
             }
-        )
-        if ($biosPending.Count -gt 0) {
-            $protectionStatus = $null
-            try {
-                $volume = Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction 'Stop'
-                $protectionStatus = [string]$volume.ProtectionStatus
+            else {
+                $changedRows.Add($row)
             }
-            catch {
-                $errorRecord = $_
-                Write-UpdateLog -Level 'INFO' -Message (
-                    'BitLocker status could not be read, BitLocker is not suspended: ' +
-                    $errorRecord.Exception.Message
+        }
+
+        foreach ($row in $changedRows) {
+            $rowLevel = 'INFO'
+            if ([string]$row.Status -match $lenovoFailedStatusPattern) {
+                $rowLevel = 'WARNING'
+            }
+            Write-UpdateLog -Level $rowLevel -Message (
+                "Lenovo package $($row.PackageID) '$($row.Title)' $($row.Version) ($($row.Severity)): " +
+                $row.Status
+            )
+            if ([string]$row.Status -match $lenovoRestartStatusPattern) {
+                $script:vendorRestartRequired = $true
+            }
+        }
+        foreach ($row in $unchangedRows) {
+            if ([string]$row.Status -match $lenovoFailedStatusPattern) {
+                Write-UpdateLog -Level 'WARNING' -Message (
+                    "Lenovo package $($row.PackageID) '$($row.Title)' is still failing since an " +
+                    "earlier run (Status: $($row.Status))"
                 )
             }
-            if ($protectionStatus -eq 'On' -and
-                $PSCmdlet.ShouldProcess($env:SystemDrive, 'Suspend BitLocker for one restart')) {
-                $suspendParameters = @{
-                    MountPoint  = $env:SystemDrive
-                    RebootCount = 1
-                    ErrorAction = 'Stop'
-                }
-                Suspend-BitLocker @suspendParameters | Out-Null
-                Write-UpdateLog -Level 'INFO' -Message (
-                    "Suspended BitLocker on $($env:SystemDrive) for one restart (BIOS package pending)"
+            elseif ([string]$row.Status -notmatch $lenovoInstalledStatusPattern) {
+                Write-UpdateLog -Level 'WARNING' -Message (
+                    "Lenovo package $($row.PackageID) '$($row.Title)' was not installed " +
+                    '(needs a forced restart or power-off, skipped by design)'
                 )
             }
         }
-    }
 
-    $updateArguments = '-autoupdate -reboottype {0} -noreboot' -f $lenovoRebootTypes
-    if (-not $lenovoSuspendBitLockerForBios) {
-        $updateArguments += ' -packagetype {0}' -f $lenovoNonBiosPackageTypes
-    }
-    $updateParameters = @{
-        FilePath         = $suHelperPath
-        ArgumentList     = $updateArguments
-        Description      = 'Lenovo SU Helper update'
-        AllowedExitCodes = 0, $lenovoBusyExitCode
-        TimeoutMinutes   = 120
-    }
-    if (-not $PSCmdlet.ShouldProcess($suHelperPath, 'Apply Lenovo updates with SU Helper')) {
-        return
-    }
-    if ((Invoke-NativeProcess @updateParameters) -eq $lenovoBusyExitCode) {
-        Write-UpdateLog -Level 'WARNING' -Message $busyMessage
-        $script:retryNeeded = $true
-        return
-    }
-
-    $baselineStatus = @{}
-    foreach ($row in $baseline) {
-        $baselineStatus[[string]$row.PackageID] = [string]$row.Status
-    }
-    $changedRows = [System.Collections.Generic.List[object]]::new()
-    $unchangedRows = [System.Collections.Generic.List[object]]::new()
-    foreach ($row in @(Get-LenovoUpdateHistory)) {
-        $packageId = [string]$row.PackageID
-        if ($baselineStatus.ContainsKey($packageId) -and $baselineStatus[$packageId] -eq [string]$row.Status) {
-            $unchangedRows.Add($row)
-        }
-        else {
-            $changedRows.Add($row)
+        $failedRows = @($changedRows | Where-Object { [string]$_.Status -match $lenovoFailedStatusPattern })
+        if ($failedRows.Count -gt 0) {
+            $failedIds = ($failedRows | ForEach-Object { $_.PackageID }) -join ', '
+            throw "Lenovo update failed for: $failedIds"
         }
     }
-
-    foreach ($row in $changedRows) {
-        Write-UpdateLog -Level 'INFO' -Message (
-            "Lenovo package $($row.PackageID) '$($row.Title)' $($row.Version) ($($row.Severity)): " +
-            $row.Status
-        )
-        if ([string]$row.Status -match $lenovoRestartStatusPattern) {
-            $script:vendorRestartRequired = $true
-        }
-    }
-    foreach ($row in $unchangedRows) {
-        if ([string]$row.Status -notmatch $lenovoInstalledStatusPattern) {
-            Write-UpdateLog -Level 'WARNING' -Message (
-                "Lenovo package $($row.PackageID) '$($row.Title)' was not installed " +
-                '(needs a forced restart or power-off, skipped by design)'
-            )
-        }
-    }
-
-    if (Test-Path -LiteralPath $lenovoLogSourcePath) {
-        try {
-            $logFiles = Get-ChildItem -LiteralPath $lenovoLogSourcePath -Filter '*.log' -Recurse -File
-            foreach ($logFile in $logFiles) {
-                $copyName = "$computerName-Lenovo-$($logFile.Name)"
-                $copyParameters = @{
-                    LiteralPath = $logFile.FullName
-                    Destination = Join-Path -Path $logFolderPath -ChildPath $copyName
-                    Force       = $true
+    finally {
+        Copy-LenovoLog
+        if ($suspendedByThisRun) {
+            $biosStaged = @(
+                $changedRows | Where-Object {
+                    $_.Title -match $lenovoBiosTitlePattern -and
+                    ([string]$_.Status -match $lenovoInstalledStatusPattern -or
+                    [string]$_.Status -match $lenovoRestartStatusPattern)
                 }
-                Copy-Item @copyParameters
+            )
+            if ($biosStaged.Count -eq 0 -and
+                $PSCmdlet.ShouldProcess($env:SystemDrive, 'Resume BitLocker')) {
+                try {
+                    Resume-BitLocker -MountPoint $env:SystemDrive -ErrorAction 'Stop' | Out-Null
+                    Write-UpdateLog -Level 'INFO' -Message (
+                        "BitLocker on $($env:SystemDrive) was resumed because no BIOS update was staged"
+                    )
+                }
+                catch {
+                    $errorRecord = $_
+                    Write-UpdateLog -Level 'WARNING' -Message (
+                        "BitLocker could not be resumed: $($errorRecord.Exception.Message)"
+                    )
+                }
             }
         }
-        catch {
-            $errorRecord = $_
-            Write-UpdateLog -Level 'WARNING' -Message (
-                "Lenovo logs could not be copied: $($errorRecord.Exception.Message)"
-            )
-        }
-    }
-
-    $failedRows = @($changedRows | Where-Object { [string]$_.Status -match $lenovoFailedStatusPattern })
-    if ($failedRows.Count -gt 0) {
-        $failedIds = ($failedRows | ForEach-Object { $_.PackageID }) -join ', '
-        throw "Lenovo update failed for: $failedIds"
     }
 }
 
@@ -1857,6 +1959,11 @@ try {
         ($biosPassword -ne $biosPasswordPlaceholder)
     )
 
+    # A deployment run is always due, so the password check can come before anything else happens.
+    if ($script:isDeploymentRun -and -not $script:passwordProvided) {
+        throw 'Replace the BIOS password placeholder before deploying this script.'
+    }
+
     # Detect the manufacturer first, so unsupported hardware gets no files and no scheduled task.
     # Lenovo apps are removed every day, before the 30-day due check.
     $vendor = Get-UpdateVendor
@@ -1873,10 +1980,6 @@ try {
     $runType = if ($script:isDeploymentRun) { 'deployment' } else { 'scheduled/saved copy' }
     Write-UpdateLog -Level 'INFO' -Message "UpdateFirmware started. Computer: $computerName. Run type: $runType"
     Write-UpdateLog -Level 'INFO' -Message "Detected vendor: $vendor"
-
-    if ($script:isDeploymentRun -and -not $script:passwordProvided) {
-        throw 'Replace the BIOS password placeholder before deploying this script.'
-    }
 
     Install-PermanentFile -Vendor $vendor
     Initialize-BiosPassword
@@ -2114,7 +2217,15 @@ try {
             catch {
                 # Keep the restart marker for packages that succeeded while another failed.
                 $errorRecord = $_
-                Test-PendingRestart -VendorRestartRequired:$script:vendorRestartRequired | Out-Null
+                try {
+                    Test-PendingRestart -VendorRestartRequired:$script:vendorRestartRequired | Out-Null
+                }
+                catch {
+                    $restartError = $_
+                    Write-UpdateLog -Level 'WARNING' -Message (
+                        "The restart marker could not be saved: $($restartError.Exception.Message)"
+                    )
+                }
                 throw $errorRecord
             }
         }

@@ -61,6 +61,19 @@ Describe 'Main block wiring' {
             $vendorOffset | Should -BeLessThan $dueOffset
         }
 
+        It 'checks the deployment password before detecting the vendor' {
+            $passwordThrow = @($mainTry.Body.FindAll({
+                        param($node)
+                        $node -is [System.Management.Automation.Language.ThrowStatementAst] -and
+                        $node.Extent.Text -like '*Replace the BIOS password placeholder*'
+                    }, $true))
+            $passwordThrow.Count | Should -Be 1
+            $vendorOffset = Get-FirstOffset -Ast $mainTry.Body -Name 'Get-UpdateVendor'
+            $passwordThrow[0].Extent.StartOffset | Should -BeLessThan $vendorOffset
+            $mainTry.Body.Extent.Text.IndexOf('$script:passwordProvided = (') |
+                Should -BeLessThan $passwordThrow[0].Extent.StartOffset
+        }
+
         It 'removes Lenovo apps between vendor detection and the due check' {
             $vendorOffset = Get-FirstOffset -Ast $mainTry.Body -Name 'Get-UpdateVendor'
             $removeOffset = Get-FirstOffset -Ast $mainTry.Body -Name 'Remove-LenovoVantageApp'
@@ -148,6 +161,28 @@ Describe 'Main block wiring' {
             $throwAsts.Count | Should -Be 1
             $throwAsts[0].Extent.StartOffset | Should -BeGreaterThan $restartOffset
             $catchAst.Extent.Text | Should -Match 'throw \$errorRecord'
+        }
+
+        It 'never lets a Test-PendingRestart failure replace the original Lenovo error' {
+            $updateCall = (Get-CommandAst -Ast $lenovoBody -Name 'Invoke-LenovoUpdate')[0]
+            $tryAst = $updateCall.Parent
+            while ($tryAst -and $tryAst -isnot [System.Management.Automation.Language.TryStatementAst]) {
+                $tryAst = $tryAst.Parent
+            }
+            $catchAst = $tryAst.CatchClauses[0].Body
+            $restartCall = (Get-CommandAst -Ast $catchAst -Name 'Test-PendingRestart')[0]
+            $innerTry = $restartCall.Parent
+            while ($innerTry -and $innerTry -isnot [System.Management.Automation.Language.TryStatementAst]) {
+                $innerTry = $innerTry.Parent
+            }
+            $innerTry | Should -Not -BeNullOrEmpty
+            $innerTry.Extent.StartOffset | Should -BeGreaterThan $catchAst.Extent.StartOffset
+            $innerTry.CatchClauses.Count | Should -Be 1
+            $innerTry.CatchClauses[0].Body.Extent.Text | Should -Match 'WARNING'
+            @($innerTry.CatchClauses[0].Body.FindAll({
+                        param($node)
+                        $node -is [System.Management.Automation.Language.ThrowStatementAst]
+                    }, $true)).Count | Should -Be 0
         }
 
         It 'only updates when power is ready and otherwise defers' {

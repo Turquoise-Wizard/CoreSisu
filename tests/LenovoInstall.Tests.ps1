@@ -29,7 +29,6 @@ Describe 'Install-LenovoThinInstaller' {
     }
 
     It 'installs with Install -ThinInstaller after checking both signatures' {
-        $script:installed = $false
         Mock -CommandName 'Invoke-NativeProcess' -MockWith {
             Set-Content -LiteralPath $suHelperPath -Value 'x'
             0
@@ -45,6 +44,15 @@ Describe 'Install-LenovoThinInstaller' {
             $ArgumentList -eq 'Install -ThinInstaller' -and $FilePath -like "*$lenovoInstallerName"
         }
         Should -Invoke -CommandName 'Start-Service' -Times 0 -Exactly
+    }
+
+    It 'logs a WARNING when the Vantage service is still missing after the install' {
+        Mock -CommandName 'Invoke-NativeProcess' -MockWith {
+            Set-Content -LiteralPath $suHelperPath -Value 'x'
+            0
+        }
+        { Install-LenovoThinInstaller } | Should -Not -Throw
+        Get-Content -LiteralPath $logPath -Raw | Should -Match 'WARNING.*VantageService.*not found'
     }
 
     It 'throws when SU Helper is still missing after the install' {

@@ -56,6 +56,7 @@ Describe 'Invoke-LenovoUpdate' {
             [PSCustomObject]@{ ProtectionStatus = $script:protectionStatus }
         }
         Mock -CommandName 'Suspend-BitLocker' -MockWith { }
+        Mock -CommandName 'Resume-BitLocker' -MockWith { }
     }
 
     It 'calls SU Helper with -autoupdate -reboottype 0,3,5 -noreboot' {
@@ -179,6 +180,122 @@ Describe 'Invoke-LenovoUpdate' {
         Invoke-LenovoUpdate
         $copiedPath = Join-Path -Path $logFolderPath -ChildPath "$computerName-Lenovo-vantage.log"
         Test-Path -LiteralPath $copiedPath | Should -BeTrue
+    }
+
+    Context 'BitLocker resume when no BIOS update is staged' {
+        BeforeEach {
+            $script:historyBefore = @()
+            $script:historyScan = @(New-FakeUpdateRow -PackageID 'bios' -Status 'Available' -Title 'BIOS 1.2')
+        }
+
+        It 'resumes BitLocker once when SU Helper is busy after the suspend' {
+            $script:updateExitCode = 2
+            Invoke-LenovoUpdate
+            Should -Invoke -CommandName 'Suspend-BitLocker' -Times 1 -Exactly
+            Should -Invoke -CommandName 'Resume-BitLocker' -Times 1 -Exactly
+            Get-Content -LiteralPath $logPath -Raw | Should -Match 'INFO.*BitLocker.*resumed.*no BIOS update'
+        }
+
+        It 'resumes BitLocker once when the BIOS row is unchanged' {
+            $script:historyAfter = @(New-FakeUpdateRow -PackageID 'bios' -Status 'Available' -Title 'BIOS 1.2')
+            Invoke-LenovoUpdate
+            Should -Invoke -CommandName 'Resume-BitLocker' -Times 1 -Exactly
+        }
+
+        It 'resumes BitLocker when the BIOS row changes to a failed status' {
+            $script:historyAfter = @(New-FakeUpdateRow -PackageID 'bios' -Status 'Failed' -Title 'BIOS 1.2')
+            { Invoke-LenovoUpdate } | Should -Throw -ExpectedMessage '*failed for: bios*'
+            Should -Invoke -CommandName 'Resume-BitLocker' -Times 1 -Exactly
+        }
+
+        It 'stays suspended when the BIOS row changes to installed' {
+            $script:historyAfter = @(New-FakeUpdateRow -PackageID 'bios' -Status 'Installed' -Title 'BIOS 1.2')
+            Invoke-LenovoUpdate
+            Should -Invoke -CommandName 'Resume-BitLocker' -Times 0 -Exactly
+        }
+
+        It 'stays suspended when the BIOS row changes to a restart status' {
+            $script:historyAfter = @(
+                New-FakeUpdateRow -PackageID 'bios' -Status 'Installed - Reboot required' -Title 'BIOS 1.2'
+            )
+            Invoke-LenovoUpdate
+            Should -Invoke -CommandName 'Resume-BitLocker' -Times 0 -Exactly
+        }
+
+        It 'resumes BitLocker and still throws the original error when the update throws' {
+            Mock -CommandName 'Invoke-NativeProcess' -MockWith {
+                if ($ArgumentList -match 'scanonly') { return 0 }
+                throw 'SU Helper exited with code 3'
+            }
+            { Invoke-LenovoUpdate } | Should -Throw -ExpectedMessage '*SU Helper exited with code 3*'
+            Should -Invoke -CommandName 'Resume-BitLocker' -Times 1 -Exactly
+        }
+
+        It 'logs a warning and keeps the original error when Resume-BitLocker fails' {
+            Mock -CommandName 'Invoke-NativeProcess' -MockWith {
+                if ($ArgumentList -match 'scanonly') { return 0 }
+                throw 'SU Helper exited with code 3'
+            }
+            Mock -CommandName 'Resume-BitLocker' -MockWith { throw 'resume failed' }
+            { Invoke-LenovoUpdate } | Should -Throw -ExpectedMessage '*SU Helper exited with code 3*'
+            Get-Content -LiteralPath $logPath -Raw | Should -Match 'WARNING.*resume failed'
+        }
+
+        It 'never resumes BitLocker when it was not suspended' {
+            $script:protectionStatus = 'Off'
+            $script:updateExitCode = 2
+            Invoke-LenovoUpdate
+            Should -Invoke -CommandName 'Resume-BitLocker' -Times 0 -Exactly
+        }
+
+        It 'treats a Not Installed BIOS row as pending' {
+            $script:historyScan = @(
+                New-FakeUpdateRow -PackageID 'bios' -Status 'Not Installed' -Title 'BIOS 1.2'
+            )
+            $script:historyAfter = $script:historyScan
+            Invoke-LenovoUpdate
+            Should -Invoke -CommandName 'Suspend-BitLocker' -Times 1 -Exactly
+        }
+    }
+
+    It 'warns that a repeated failure is still failing without throwing' {
+        $script:historyBefore = @(New-FakeUpdateRow -PackageID 'bad' -Status 'Failed')
+        $script:historyAfter = @(New-FakeUpdateRow -PackageID 'bad' -Status 'Failed')
+        { Invoke-LenovoUpdate } | Should -Not -Throw
+        $script:retryNeeded | Should -BeFalse
+        $log = Get-Content -LiteralPath $logPath -Raw
+        $log | Should -Match "WARNING.*'Package bad' is still failing since an earlier run \(Status: Failed\)"
+        $log | Should -Not -Match 'was not installed'
+    }
+
+    It 'logs a changed failed row as a WARNING' {
+        $script:historyAfter = @(New-FakeUpdateRow -PackageID 'bad' -Status 'Failed')
+        { Invoke-LenovoUpdate } | Should -Throw
+        Get-Content -LiteralPath $logPath -Raw | Should -Match "WARNING.*Lenovo package bad 'Package bad'.*Failed"
+    }
+
+    It 'copies the other Lenovo logs when one file cannot be copied' {
+        New-Item -ItemType 'Directory' -Path $lenovoLogSourcePath -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path -Path $lenovoLogSourcePath -ChildPath 'a.log') -Value 'x'
+        Set-Content -LiteralPath (Join-Path -Path $lenovoLogSourcePath -ChildPath 'b.log') -Value 'x'
+        Mock -CommandName 'Copy-Item' -MockWith { throw 'locked' } -ParameterFilter {
+            $LiteralPath -like '*a.log'
+        }
+        Mock -CommandName 'Copy-Item' -MockWith { } -ParameterFilter { $LiteralPath -like '*b.log' }
+        { Invoke-LenovoUpdate } | Should -Not -Throw
+        Should -Invoke -CommandName 'Copy-Item' -Times 1 -Exactly -ParameterFilter {
+            $LiteralPath -like '*b.log'
+        }
+    }
+
+    It 'copies Lenovo logs when SU Helper is busy' {
+        $lenovoSuspendBitLockerForBios = $false
+        $script:updateExitCode = 2
+        New-Item -ItemType 'Directory' -Path $lenovoLogSourcePath -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path -Path $lenovoLogSourcePath -ChildPath 'v.log') -Value 'x'
+        Invoke-LenovoUpdate
+        Test-Path -LiteralPath (Join-Path -Path $logFolderPath -ChildPath "$computerName-Lenovo-v.log") |
+            Should -BeTrue
     }
 }
 
