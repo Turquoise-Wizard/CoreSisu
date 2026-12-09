@@ -33,6 +33,12 @@ Describe 'UpdateFirmware-Claude.ps1 script-wide checks' {
         $assignmentLines.Count | Should -Be 1
     }
 
+    It 'never writes group policies' {
+        $scriptText = [System.IO.File]::ReadAllText($scriptUnderTestPath)
+        $scriptText | Should -Not -Match '(?i)\\Policies\\'
+        $scriptText | Should -Not -Match '(?i)\.adm[xl]\b'
+    }
+
     It 'parses without errors' {
         $parseErrors = $null
         $null = [System.Management.Automation.Language.Parser]::ParseFile(

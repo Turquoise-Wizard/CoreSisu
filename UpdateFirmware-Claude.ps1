@@ -79,6 +79,12 @@ $lenovoAppxNames = @(
 $lenovoUpdateToolNames = @('Lenovo System Update', 'Lenovo Now', 'Lenovo Service Bridge')
 $suHelperPath = Join-Path -Path $env:ProgramFiles -ChildPath 'Lenovo\SUHelper\suhelper.exe'
 $lenovoServiceName = 'VantageService'
+$lenovoScheduledTaskPath = '\Lenovo\ImController\Plugins\'
+$lenovoScheduledTaskNames = @(
+    'LenovoSystemUpdatePlugin_WeeklyTask'
+    'LenovoSystemUpdatePlugin_TVSUUpdateTask_Once'
+)
+$lenovoFileLoggerPath = 'HKLM:\SOFTWARE\WOW6432Node\Lenovo\VantageService\FileLogger'
 $dcuPath = Join-Path -Path $env:SystemDrive -ChildPath 'Program Files\Dell\CommandUpdate\dcu-cli.exe'
 $dcuMinimumVersion = [version]'5.7.2'
 # 'enable' = BIOS updates are installed on BitLocker machines (BitLocker stays suspended until the next
@@ -1487,6 +1493,64 @@ function Install-LenovoThinInstaller {
         Write-UpdateLog -Level 'INFO' -Message "Starting the $lenovoServiceName service"
         Start-Service -Name $lenovoServiceName
         $vantageService.WaitForStatus('Running', [timespan]::FromSeconds(60))
+    }
+}
+
+
+function Set-LenovoVantageConfiguration {
+    <#
+    .SYNOPSIS
+    Disables Lenovo's own update tasks and turns on Vantage file logging.
+
+    .DESCRIPTION
+    Disables the Lenovo System Update scheduled tasks so that only this script applies updates. A task that
+    does not exist is logged and skipped, and a task that is already disabled is left alone. Then it sets
+    LenovoVantageShell and AllLogs to Trace under the Vantage service FileLogger key, creating the key if
+    needed. Running it again gives the same state.
+
+    .EXAMPLE
+    Set-LenovoVantageConfiguration
+
+    .OUTPUTS
+    None
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    [OutputType([void])]
+    param()
+
+    foreach ($taskName in $lenovoScheduledTaskNames) {
+        $taskParameters = @{
+            TaskPath    = $lenovoScheduledTaskPath
+            TaskName    = $taskName
+            ErrorAction = 'SilentlyContinue'
+        }
+        $task = Get-ScheduledTask @taskParameters
+        if (-not $task) {
+            Write-UpdateLog -Level 'INFO' -Message "Lenovo scheduled task $taskName was not found"
+        }
+        elseif ($task.State -ne 'Disabled') {
+            if ($PSCmdlet.ShouldProcess($taskName, 'Disable Lenovo scheduled task')) {
+                Disable-ScheduledTask -TaskPath $lenovoScheduledTaskPath -TaskName $taskName | Out-Null
+                Write-UpdateLog -Level 'INFO' -Message "Disabled Lenovo scheduled task $taskName"
+            }
+        }
+    }
+
+    if ($PSCmdlet.ShouldProcess($lenovoFileLoggerPath, 'Enable Vantage file logging')) {
+        if (-not (Test-Path -LiteralPath $lenovoFileLoggerPath)) {
+            New-Item -Path $lenovoFileLoggerPath -Force | Out-Null
+        }
+        foreach ($valueName in 'LenovoVantageShell', 'AllLogs') {
+            $loggerValueParameters = @{
+                LiteralPath  = $lenovoFileLoggerPath
+                Name         = $valueName
+                Value        = 'Trace'
+                PropertyType = 'String'
+                Force        = $true
+            }
+            New-ItemProperty @loggerValueParameters | Out-Null
+        }
+        Write-UpdateLog -Level 'INFO' -Message 'Vantage file logging set to Trace'
     }
 }
 
