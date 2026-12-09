@@ -7,8 +7,8 @@ This file guides Claude Code (claude.ai/code) when it works in this repository.
 A single PowerShell script, `UpdateFirmware-Claude.ps1`. It installs the vendor update tool on Dell, HP or Lenovo machines and silently applies BIOS, firmware and driver updates **without ever restarting the computer**. It is meant to be deployed through SCCM, a share or USB. After that it maintains itself through a daily scheduled task that runs as SYSTEM.
 
 Other files in the repo:
-- `DCU_M9H5F_WIN64_5.7.2_A00.EXE`: the Dell Command | Update installer (about 100 MB). The script refers to it by name in `$dellInstallerName`.
-- `hp-hpia-5.3.4.exe`: the HP Image Assistant installer (`$hpInstallerName`).
+- `Dell_Command_Update_5.7.2.EXE`: the Dell Command | Update installer (about 100 MB). The script refers to it by name in `$dellInstallerName`.
+- `HP_Image-Assistant_5.3.4.exe`: the HP Image Assistant installer (`$hpInstallerName`).
 - `BPW.bin`: no code refers to it. It is probably an HP BIOS password file left from an older approach. Treat it as sensitive and do not print its contents.
 - `LenovoCommercialVantage\`: the Lenovo Commercial Vantage package (`Lenovo Commercial Vantage.exe`, `SystemUpdate\SuHelperSetup.exe`, `config.json` and add-ins). The script refers to the folder by name in `$lenovoPackageFolderName`.
 - `tests\`: Pester tests. They load the script through its AST and never run the main block. Run them with `tests\Invoke-Test.ps1`.
@@ -42,9 +42,9 @@ There are two run modes. `$script:isDeploymentRun` is true unless `$PSCommandPat
    - creates `C:\ProgramData\Manufacturer-Updates` and limits it to SYSTEM and Administrators. `icacls` uses SIDs so this works on localized Windows.
    - writes a copy of the script without the password to `UpdateFirmware.ps1` in that folder, and copies only this machine's vendor installer there (for Lenovo it copies the `LenovoCommercialVantage\` folder).
    - stores the BIOS password in `bios.dat`, encrypted with DPAPI LocalMachine scope.
-   - registers the task `ManufacturerFirmwareUpdates-30Day` (daily at 12:00 with up to 2 h random delay, SYSTEM, 4 h limit). It removes the older `-Weekly` task if present.
+   - registers the task `ManufacturerFirmwareUpdates` (daily at 12:00 with up to 2 h random delay, SYSTEM, 4 h limit). It removes the older `-Weekly` task if present.
    - applies updates right away.
-2. **Scheduled run** (the saved copy). `Test-UpdateDue` returns early, without copying logs, unless `LastSuccess.txt` is at least 30 days old (`$updateIntervalDays`) or `-Force` is passed. A deferred run does not write `LastSuccess.txt`, so the next daily trigger tries again.
+2. **Scheduled run** (the saved copy). `Test-UpdateDue` returns early, without copying logs, unless `LastSuccess.txt` is at least 14 days old (`$updateIntervalDays`) or `-Force` is passed. A deferred run does not write `LastSuccess.txt`, so the next daily trigger tries again.
 
 The main flow at the bottom of the script:
 

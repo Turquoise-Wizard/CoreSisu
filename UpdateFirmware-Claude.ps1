@@ -14,7 +14,7 @@
       - Registers a daily SYSTEM task that runs the saved copy, then runs the updates once right away.
 
     SCHEDULED RUNS (saved copy)
-      - Only do work when the last successful run is older than 30 days, or when an earlier run was
+      - Only do work when the last successful run is older than 14 days, or when an earlier run was
         deferred (no AC power / battery under 50%, vendor tool busy, restart pending). Deferred runs
         are retried on the next daily trigger.
       - Use -Force to ignore the "not due yet" check when starting the saved copy by hand.
@@ -22,7 +22,7 @@
     No restart is ever initiated. A pending restart is logged (and tracked in a marker file).
 
 .PARAMETER Force
-    Run even if the last successful run is less than 30 days old (saved copy only).
+    Run even if the last successful run is less than 14 days old (saved copy only).
 
 .EXAMPLE
     .\UpdateFirmware-Claude.ps1
@@ -32,7 +32,7 @@
 .EXAMPLE
     & 'C:\ProgramData\Manufacturer-Updates\UpdateFirmware.ps1' -Force
 
-    Runs the saved copy by hand even though the last successful run is less than 30 days old.
+    Runs the saved copy by hand even though the last successful run is less than 14 days old.
 #>
 [CmdletBinding()]
 param(
@@ -50,7 +50,7 @@ Add-Type -AssemblyName 'System.Security'
 $computerName = $env:COMPUTERNAME
 $logFolderPath = 'C:\Temp'
 $logPath = Join-Path -Path $logFolderPath -ChildPath "$computerName-UpdateFirmware.log"
-$networkLogFolderPath = '\\hus.fi\hussccmfs\Siirto\WilleS\PS\UpdateFirmware'
+$networkLogFolderPath = '\\hus.fi\hussccmfs\Siirto\WilleS\PS\UpdateFirmware\Logs'
 $permanentFolderPath = 'C:\ProgramData\Manufacturer-Updates'
 $permanentScriptPath = Join-Path -Path $permanentFolderPath -ChildPath 'UpdateFirmware.ps1'
 $restartMarkerPath = Join-Path -Path $permanentFolderPath -ChildPath 'FirmwareRestartPending.json'
@@ -67,8 +67,8 @@ $sourceFolderPath = $PSScriptRoot
 $biosPasswordPlaceholder = '<BIOS_PASSWORD>'
 $biosPassword = '<BIOS_PASSWORD>'
 
-$dellInstallerName = 'DCU_M9H5F_WIN64_5.7.2_A00.exe'
-$hpInstallerName = 'hp-hpia-5.3.4.exe'
+$dellInstallerName = 'Dell_Command_Update_5.7.2.EXE'
+$hpInstallerName = 'HP_Image-Assistant_5.3.4.exe'
 $lenovoPackageFolderName = 'LenovoCommercialVantage'
 $lenovoInstallerName = 'Lenovo Commercial Vantage.exe'
 $lenovoSuHelperSetupRelativePath = 'SystemUpdate\SuHelperSetup.exe'
@@ -112,10 +112,9 @@ $dellTransientCodes = @(6, 3003, 3004, 3005)
 # Require a valid Authenticode signature from Dell / HP on the installers.
 $enforceInstallerSignature = $true
 
-# Task name kept: updates still happen every 30 days.
-$taskName = 'ManufacturerFirmwareUpdates-30Day'
+$taskName = 'ManufacturerFirmwareUpdates'
 $previousTaskName = 'ManufacturerFirmwareUpdates-Weekly'
-$updateIntervalDays = 30
+$updateIntervalDays = 14
 
 $script:exitCode = 0
 $script:vendorRestartRequired = $false
@@ -1990,7 +1989,7 @@ try {
     }
 
     # Detect the manufacturer first, so unsupported hardware gets no files and no scheduled task.
-    # Lenovo apps are removed every day, before the 30-day due check.
+    # Lenovo apps are removed every day, before the due check.
     $vendor = Get-UpdateVendor
     $lenovoRemoved = $false
     if ($vendor -eq 'Lenovo') {
