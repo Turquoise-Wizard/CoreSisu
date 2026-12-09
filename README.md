@@ -3,6 +3,7 @@
 <img src="assets/asd.png" alt="CoreSisu" width="1280" />
 
 **Automated zero-touch BIOS/UEFI, firmware and driver updater for Dell, HP, and Lenovo machines.**
+
 </div>
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-00ff9d.svg?style=for-the-badge)](LICENSE)
@@ -10,9 +11,9 @@
 [![Vendors](https://img.shields.io/badge/Vendors-Dell%20%7C%20HP%20%7C%20Lenovo-ff4b4b?style=for-the-badge)](#supported-vendors)
 [![Shell](https://img.shields.io/badge/PowerShell-5.1%2B%20%2F%207-5391FE?style=for-the-badge&logo=powershell)](#usage)
 
-<h1 align="center">
 [Features](#-features) • [Supported Vendors](#-supported-vendors) • [Quick Start](#-quick-start) • [CLI Flags](#-cli-flags) • [Safety Checks](#-safety-checks) 
-</h1>
+
+</div>
 
 ---
 
