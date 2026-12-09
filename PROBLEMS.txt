@@ -11,10 +11,10 @@ A3. Nothing has been tested on a real Lenovo. Everything Lenovo-specific is buil
 
 B. MUST BE CHECKED ON A REAL LENOVO (plan Task 9, plus these extra items)
 -----------------------------------------------------------------------
-B1. LenovoCommercialVantage\config.json still refers to the AppPackage\ files that were
-    deleted (bundle, license, dependencies). The ThinInstaller install may fail because
-    of it. Plan Task 9 step 1 says how to fix it.
-B2. Is "VantageService" the right service name for a ThinInstaller install?
+B1. [FIXED] AppPackage\ is back in the new package, so config.json refers to files that
+    exist. Install -Lite needs the msixbundle (it extracts the Vantage service setup from it).
+B2. Is "LenovoVantageService" the right service name for a Lite install? (Changed from
+    "VantageService" based on strings in VantageCoreAddin.dll and VantageInstaller.exe.)
 B3. Do the "Lenovo Now" and "Lenovo Service Bridge" uninstallers really run silently with
     Inno switches (/VERYSILENT /SUPPRESSMSGBOXES /NORESTART)? If not, they could show a
     window in session 0 and hang until the 30-minute timeout.
@@ -22,15 +22,25 @@ B4. Does "Uninstall -Vantage" leave the hardware utilities alone (hotkeys, Lenov
     Interface Foundation)?
 B5. Does Remove-AppxPackage -AllUsers work when run as SYSTEM on our Windows builds?
 B6. Does SU Helper return before its installs finish? What are the real WMI class,
-    property and Status names? Are the two Lenovo scheduled task names correct?
+    property and Status names? Are the three task names under \Lenovo\Vantage\Schedule\
+    correct (LenovoSystemUpdateAddin_WeeklyTask, _TVSUUpdateTask, _TVSUUpdateTask_Once)?
 B8. M3: does a Vantage self-update re-enable Lenovo's own scheduled tasks?
 B9. I5: does Lenovo_Updates.InstallDate change on every attempt? If so, compare it in the
     history diff, so a repeated failure is told apart from a new one.
 B10. Does -reboottype also filter -scanonly?
 B11. I1: does the BitLocker resume path work (busy, exit 1 or failed BIOS after a suspend), and does
-     BitLocker stay suspended after exit 3, a timeout or an unknown status, then resume after a restart?
+     BitLocker stay suspended after exit 3, a timeout, an unchanged BIOS row or an unknown status,
+     then resume after a restart?
 B12. Is -scanonly accepted at all? If it exits 1, every Lenovo run fails while
      $lenovoSuspendBitLockerForBios is $true.
+B13. Does "VantageInstaller.exe Install -Lite -SuHelper" install the service, the add-ins and
+     SU Helper without the Vantage app, with the reduced LVSAddins\ set? Does disabling
+     LenovoSystemUpdateAddin_TVSUUpdateTask_Once leave "suhelper -autoupdate" working?
+B14. SU Helper exit 0 only means "session triggered". If the session is still running when
+     the history is read, consider waiting for it (how to detect the end is unknown). Until
+     then a pending BIOS row that looks unchanged keeps BitLocker suspended.
+B15. Are the Vantage logs *.log files, and do they land in per-component subfolders of
+     %ProgramData%\Lenovo\Vantage\Logs\ once FileLogger is set to Trace?
 B7. A BIOS update with BitLocker on: is BitLocker suspended, and is it back on after a
     manual restart, without a recovery-key prompt?
 

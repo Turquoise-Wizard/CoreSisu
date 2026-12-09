@@ -2,7 +2,7 @@ BeforeAll {
     . (Join-Path -Path $PSScriptRoot -ChildPath 'TestHelper.ps1')
 }
 
-Describe 'UpdateFirmware-Claude.ps1 script-wide checks' {
+Describe 'UpdateFirmware.ps1 script-wide checks' {
     BeforeAll {
         $scriptBytes = [System.IO.File]::ReadAllBytes($scriptUnderTestPath)
         $scriptLines = [System.IO.File]::ReadAllLines($scriptUnderTestPath)

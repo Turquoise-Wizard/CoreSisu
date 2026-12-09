@@ -1,0 +1,31 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Addin name="BatteryWidgetAddin" version="3.0.0.208" isRollback="false" secondaryServer="false" noSWFlags="false" armReady="true" prefer32Bit="false" runas="user">
+  <Contracts>
+    <Contract name="BatteryWidget" />
+  </Contracts>
+  <EventSubscriptions>
+    <EventSubscription event="SessionChangeEvent" notifyMode="launchIfNotRunning" noDelay="false" adoptedNotifyPolicy="false">
+      <SubscriptionArgsJson><![CDATA[
+            {"Triggers":[
+                "SessionUnlock","SessionLogon"
+            ]}
+          ]]></SubscriptionArgsJson>
+    </EventSubscription>
+    <EventSubscription event="BatteryWidgetAddin_MessagingNotification" notifyMode="launchIfNotRunning" noDelay="false" adoptedNotifyPolicy="false">
+      <SubscriptionArgsJson><![CDATA[]]></SubscriptionArgsJson>
+    </EventSubscription>
+  </EventSubscriptions>
+  <Settings>
+    <Setting key="WidgetUIConfig"><![CDATA[<?xml version="1.0" encoding="utf-8" ?>
+    <UIGroups>
+    <UIGroup entry="containerwidget" checkMethod="entry">
+        <SubApp name="clipboardwidget" checkMethod="required"/>
+        <SubApp name="settingswidget" checkMethod="required"/>
+        <SubApp name="shortcutswidget" checkMethod="required"/>
+        <SubApp name="adaptivemodeswidget" checkMethod="amo"/>
+    </UIGroup>
+</UIGroups>]]></Setting>
+    <Setting key="CustomerEventList">SystemManagement.VisionProtection.ECMUpdateEvent,NotificationCenter_StateChanged,NotificationCenter_BadgeCountChanged,Lenovo.AdaptiveModes.SmartScenarioEvent,Lenovo.AdaptiveModes.ErrorEvent,Lenovo.AdaptiveModes.TimerEvent,VantageShell.ThemeUpdated,Lenovo.DolbyAccess.AudioSettingChanged,NoiseCancelledRefreshEvent</Setting>
+    <Setting key="NoDelayCustomerEventList">Lenovo.AdaptiveModes.UpdateModesStateEvent</Setting>
+  </Settings>
+<Signature xmlns="http://www.w3.org/2000/09/xmldsig#"><SignedInfo><CanonicalizationMethod Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315" /><SignatureMethod Algorithm="http://www.w3.org/2000/09/xmldsig#rsa-sha1" /><Reference URI=""><Transforms><Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature" /><Transform Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315" /></Transforms><DigestMethod Algorithm="http://www.w3.org/2000/09/xmldsig#sha1" /><DigestValue>mC/bn21XnG/8ve7+YJSD8Yq8qcA=</DigestValue></Reference></SignedInfo><SignatureValue>nPZxgVfNeFO0ofz5fjwODrvFfsSD7n0OJGUvHJ23X13KFwYCqDCSWz2Wx02AO0vzOn6KQf5SUCmx1I7RxYNPTSyO4e4nd4BuLJuKOWQ1Z5uLRU8Bi864FQlAE9jTN4NicdEykNZxC8yeFr2j/76nxQztxbaFZS+og2k67vUueZtWzJQ3LZypd8zOfnf6ANsPnOyTWGC9sQ/TMokuxSilJr46yBurKFTRYm6TzWGRPKpmGppKvqrQIoIYOQxY8ahSxDYEigwdb/tljipvzvqpFeAsKMIZWLnr40EQPRUhkYN0sdGHXNUE53MilI4Cg/Dx95h6cqlemzIrWnYZ5kwbog==</SignatureValue><KeyInfo><X509Data><X509Certificate>MIIE9jCCA96gAwIBAgIQVxYYDbfUmJ3EoXCD3Pp1ZzANBgkqhkiG9w0BAQsFADB/MQswCQYDVQQGEwJVUzEdMBsGA1UEChMUU3ltYW50ZWMgQ29ycG9yYXRpb24xHzAdBgNVBAsTFlN5bWFudGVjIFRydXN0IE5ldHdvcmsxMDAuBgNVBAMTJ1N5bWFudGVjIENsYXNzIDMgU0hBMjU2IENvZGUgU2lnbmluZyBDQTAeFw0xNTAxMTMwMDAwMDBaFw0xODAxMTIyMzU5NTlaMF4xCzAJBgNVBAYTAlVTMRcwFQYDVQQIEw5Ob3J0aCBDYXJvbGluYTEUMBIGA1UEBxMLTW9ycmlzdmlsbGUxDzANBgNVBAoUBkxFTk9WTzEPMA0GA1UEAxQGTEVOT1ZPMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtwVWMufFrSa68v9h+qMIEPTNZrZcxPzdiOoDfdTuX4A51yhSpbcySu9MbeXsu4Zg8f29nQMYnYsxSVfAUpaed3Sjjnff2k6/WHpSfoGzf5oDWrzY3Nss64VrE2/C3FZ0XVlp/xRAOO51MyRQ14Pz0KVOggw4LXgjQ8Tyy379Fi9CiDdBLmSFBt2rDoGVPfiiu0XPg6H6r/jw4U3sQ2iw1eyFWXa+tKqHm4uJKvWzWZWd5Wsls4iWx5RhHgT7+O3fLRc1FPf8oXl5QdVer/1UHGHN4wRbEJDDJWKhCUCbpzLxCkd1FIxMPQgojbiz9TkBBLi35zYzhHeRABHm1DX/BQIDAQABo4IBjTCCAYkwCQYDVR0TBAIwADAOBgNVHQ8BAf8EBAMCB4AwKwYDVR0fBCQwIjAgoB6gHIYaaHR0cDovL3N2LnN5bWNiLmNvbS9zdi5jcmwwZgYDVR0gBF8wXTBbBgtghkgBhvhFAQcXAzBMMCMGCCsGAQUFBwIBFhdodHRwczovL2Quc3ltY2IuY29tL2NwczAlBggrBgEFBQcCAjAZDBdodHRwczovL2Quc3ltY2IuY29tL3JwYTATBgNVHSUEDDAKBggrBgEFBQcDAzBXBggrBgEFBQcBAQRLMEkwHwYIKwYBBQUHMAGGE2h0dHA6Ly9zdi5zeW1jZC5jb20wJgYIKwYBBQUHMAKGGmh0dHA6Ly9zdi5zeW1jYi5jb20vc3YuY3J0MB8GA1UdIwQYMBaAFJY7U/B5M5evfYPvLivMyreGHnJmMB0GA1UdDgQWBBRSMmHtmvK1hUveuxeoJ/Jwj5J18jARBglghkgBhvhCAQEEBAMCBBAwFgYKKwYBBAGCNwIBGwQIMAYBAQABAf8wDQYJKoZIhvcNAQELBQADggEBAHW49q6GgSXkLVnqgvw2Zpsz7mqr3TOb9OXM4KOnGQWUpfYnT/HaJbHOpH46LlgOwBd9hVyOI5ON6S0JSe6gcp49NZ2aoYvyIqq+k6xsr0QxVqHzPD0gOotwWBXKhg0+CMyxIuKYAjXNxvnzBqeAmyRbZoGvFdPeqbGpm+kvS+MeMTdy8gmXMZCj9f2KhDNjm2gYjKAVEeyodrs/LqrYsAMB4+ie099pA5++gBM892Z4DEREh14Y1Ydv/sLsAtOrkNeGlRgnoTklzFVqaHHm55T/c6VzHjKabNHb/t8Wt3psevQUnN4KqxyHrk1oQp8V3wzJNNum4tA4+Dc5w9uUgRc=</X509Certificate></X509Data></KeyInfo></Signature></Addin>

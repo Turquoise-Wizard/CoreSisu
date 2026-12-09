@@ -3,7 +3,7 @@ BeforeAll {
     . (Get-UpdateFirmwareDefinition -ScriptPath $scriptUnderTestPath)
 }
 
-Describe 'Install-LenovoThinInstaller' {
+Describe 'Install-LenovoVantageLite' {
     BeforeEach {
         $testRootPath = Join-Path -Path 'TestDrive:' -ChildPath ([guid]::NewGuid().ToString())
         New-Item -ItemType 'Directory' -Path $testRootPath | Out-Null
@@ -21,14 +21,14 @@ Describe 'Install-LenovoThinInstaller' {
 
     It 'skips the install when SU Helper and the service are present' {
         Set-Content -LiteralPath $suHelperPath -Value 'x'
-        $script:fakeService = [PSCustomObject]@{ Name = 'VantageService' }
-        Install-LenovoThinInstaller
+        $script:fakeService = [PSCustomObject]@{ Name = 'LenovoVantageService' }
+        Install-LenovoVantageLite
         Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 0 -Exactly
         Should -Invoke -CommandName 'Test-InstallerSignature' -Times 0 -Exactly
         Test-Path -LiteralPath $logPath | Should -BeFalse
     }
 
-    It 'installs with Install -ThinInstaller after checking both signatures' {
+    It 'installs with Install -Lite -SuHelper after checking both signatures' {
         Mock -CommandName 'Invoke-NativeProcess' -MockWith {
             Set-Content -LiteralPath $suHelperPath -Value 'x'
             0
@@ -36,12 +36,12 @@ Describe 'Install-LenovoThinInstaller' {
         $running = New-Object -TypeName 'PSObject'
         $running | Add-Member -MemberType 'NoteProperty' -Name 'Status' -Value 'Running'
         Mock -CommandName 'Get-Service' -MockWith { $running }
-        Install-LenovoThinInstaller
+        Install-LenovoVantageLite
         Should -Invoke -CommandName 'Test-InstallerSignature' -Times 2 -Exactly -ParameterFilter {
             $SignerPattern -eq 'Lenovo'
         }
         Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 1 -Exactly -ParameterFilter {
-            $ArgumentList -eq 'Install -ThinInstaller' -and $FilePath -like "*$lenovoInstallerName"
+            $ArgumentList -eq 'Install -Lite -SuHelper' -and $FilePath -like "*$lenovoInstallerName"
         }
         Should -Invoke -CommandName 'Start-Service' -Times 0 -Exactly
     }
@@ -51,17 +51,17 @@ Describe 'Install-LenovoThinInstaller' {
             Set-Content -LiteralPath $suHelperPath -Value 'x'
             0
         }
-        { Install-LenovoThinInstaller } | Should -Not -Throw
-        Get-Content -LiteralPath $logPath -Raw | Should -Match 'WARNING.*VantageService.*not found'
+        { Install-LenovoVantageLite } | Should -Not -Throw
+        Get-Content -LiteralPath $logPath -Raw | Should -Match 'WARNING.*LenovoVantageService.*not found'
     }
 
     It 'throws when SU Helper is still missing after the install' {
-        { Install-LenovoThinInstaller } | Should -Throw -ExpectedMessage 'SU Helper was not found*'
+        { Install-LenovoVantageLite } | Should -Throw -ExpectedMessage 'SU Helper was not found*'
     }
 
     It 'throws when a signature check fails and does not run the installer' {
         Mock -CommandName 'Test-InstallerSignature' -MockWith { throw 'bad signature' }
-        { Install-LenovoThinInstaller } | Should -Throw -ExpectedMessage 'bad signature'
+        { Install-LenovoVantageLite } | Should -Throw -ExpectedMessage 'bad signature'
         Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 0 -Exactly
     }
 }

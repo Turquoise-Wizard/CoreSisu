@@ -100,17 +100,19 @@ Describe 'Main block wiring' {
     }
 
     Context 'Lenovo branch' {
-        It 'calls the install, configuration and update functions in order' {
-            $installOffset = Get-FirstOffset -Ast $lenovoBody -Name 'Install-LenovoThinInstaller'
+        It 'calls the logging, install, configuration and update functions in order' {
+            $loggingOffset = Get-FirstOffset -Ast $lenovoBody -Name 'Enable-LenovoVantageLogging'
+            $installOffset = Get-FirstOffset -Ast $lenovoBody -Name 'Install-LenovoVantageLite'
             $configOffset = Get-FirstOffset -Ast $lenovoBody -Name 'Set-LenovoVantageConfiguration'
             $updateOffset = Get-FirstOffset -Ast $lenovoBody -Name 'Invoke-LenovoUpdate'
-            $installOffset | Should -BeGreaterThan -1
+            $loggingOffset | Should -BeGreaterThan -1
+            $installOffset | Should -BeGreaterThan $loggingOffset
             $configOffset | Should -BeGreaterThan $installOffset
             $updateOffset | Should -BeGreaterThan $configOffset
         }
 
-        It 'does not wrap the ThinInstaller install in a try statement' {
-            $installCall = (Get-CommandAst -Ast $lenovoBody -Name 'Install-LenovoThinInstaller')[0]
+        It 'does not wrap the Lite install in a try statement' {
+            $installCall = (Get-CommandAst -Ast $lenovoBody -Name 'Install-LenovoVantageLite')[0]
             $parent = $installCall.Parent
             $insideTry = $false
             while ($parent -and $parent -ne $lenovoBody) {
@@ -122,14 +124,15 @@ Describe 'Main block wiring' {
             $insideTry | Should -BeFalse
         }
 
-        It 'treats Set-LenovoVantageConfiguration as best effort' {
-            $configCall = (Get-CommandAst -Ast $lenovoBody -Name 'Set-LenovoVantageConfiguration')[0]
+        It 'treats <_> as best effort' -ForEach 'Enable-LenovoVantageLogging', 'Set-LenovoVantageConfiguration' {
+            $functionName = $_
+            $configCall = (Get-CommandAst -Ast $lenovoBody -Name $functionName)[0]
             $tryAst = $configCall.Parent
             while ($tryAst -and $tryAst -isnot [System.Management.Automation.Language.TryStatementAst]) {
                 $tryAst = $tryAst.Parent
             }
             $tryAst | Should -Not -BeNullOrEmpty
-            $tryAst.Body.Extent.Text | Should -Match 'Set-LenovoVantageConfiguration'
+            $tryAst.Body.Extent.Text | Should -Match $functionName
             $tryAst.CatchClauses.Count | Should -Be 1
             $catchAst = $tryAst.CatchClauses[0].Body
             $throwAsts = $catchAst.FindAll({

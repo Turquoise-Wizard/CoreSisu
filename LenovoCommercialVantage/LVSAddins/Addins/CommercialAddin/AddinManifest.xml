@@ -1,0 +1,117 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Addin name="CommercialAddin" version="1.1.0.67" isRollback="false" secondaryServer="false" noSWFlags="false" armReady="false" prefer32Bit="false" runas="system">
+  <Contracts>
+    <Contract name="CommercialAddin.BIOS" />
+    <Contract name="CommercialAddin.AutoConfig" />
+  </Contracts>
+  <EventSubscriptions>
+    <EventSubscription event="AppxDeploymentEvent" notifyMode="launchIfNotRunning" noDelay="false" adoptedNotifyPolicy="false">
+      <SubscriptionArgsJson><![CDATA[
+            {"Apps":[
+                {"FriendlyName":"CommercialVantageUWP","AppxPfn":"E046963F.LenovoSettingsforEnterprise_k1h2ywk1493x8","Triggers":["Uninstall"]},
+            ]}
+          ]]></SubscriptionArgsJson>
+    </EventSubscription>
+    <EventSubscription event="RegistryChangeEvent" notifyMode="launchIfNotRunning" noDelay="false" adoptedNotifyPolicy="false">
+      <SubscriptionArgsJson><![CDATA[
+            {"Keys": [
+				{"FriendlyName":"WMIBattery","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName":"feature.device-settings.power.wmi-battery", "Is32BitView": false},
+				{"FriendlyName":"WMIBatteryScheduletype","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName":"feature.device-settings.power.wmi-battery.scheduletype", "Is32BitView": false},
+				{"FriendlyName":"WMIBatteryScheduleday","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName":"feature.device-settings.power.wmi-battery.scheduleday", "Is32BitView": false},
+				{"FriendlyName":"WMIBatteryScheduletime","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName":"feature.device-settings.power.wmi-battery.scheduletime", "Is32BitView": false},
+				{"FriendlyName":"SmartAssist","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName":"page.smartAssist", "Is32BitView": false},
+                {"FriendlyName":"IntelligentSecurity","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName":"feature.device-settings.smart-assist.intelligent-security-settings", "Is32BitView": false},
+                {"FriendlyName":"LSB","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "ValueName":"feature.LSB", "Is32BitView": false},
+                {"FriendlyName":"ToastTaskListener","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Lenovo\\CommercialAddin\\ToastSettings", "ValueName":"TaskTriggered", "Is32BitView": false},
+				{"FriendlyName":"AutoConfigMonitor","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "Is32BitView": false},
+                ]}
+          ]]></SubscriptionArgsJson>
+    </EventSubscription>
+    <EventSubscription event="NetworkChangeEvent" notifyMode="launchIfNotRunning" noDelay="false" adoptedNotifyPolicy="false">
+      <SubscriptionArgsJson><![CDATA[
+            {"Triggers":[ "ConnectivityChange" ]}
+          ]]></SubscriptionArgsJson>
+    </EventSubscription>
+    <EventSubscription event="SessionChangeEvent" notifyMode="launchIfNotRunning" noDelay="false" adoptedNotifyPolicy="false">
+      <SubscriptionArgsJson><![CDATA[
+            {"Triggers":[
+                "SessionLogon"
+            ]}
+          ]]></SubscriptionArgsJson>
+    </EventSubscription>
+    <EventSubscription event="CommercialAddin_MessagingNotification" notifyMode="launchIfNotRunning" noDelay="false" adoptedNotifyPolicy="false">
+      <SubscriptionArgsJson><![CDATA[]]></SubscriptionArgsJson>
+    </EventSubscription>
+    <EventSubscription event="ScheduleEvent" notifyMode="launchIfNotRunning" noDelay="false" adoptedNotifyPolicy="false">
+      <SubscriptionArgsJson><![CDATA[
+            {"Schedules": [
+                {"TaskName": "CommercialAddinDailyScheduleTask","Triggers": [
+                    {"Type": "Daily", "TriggerTime": "2021-01-01T12:00:00", "RandomDelay": "00:00:00","DaysIntervals": 1}
+                ]}
+            ]}
+          ]]></SubscriptionArgsJson>
+    </EventSubscription>
+    <EventSubscription event="PowerStatusChangeEvent" notifyMode="launchIfNotRunning" noDelay="false" adoptedNotifyPolicy="false">
+      <SubscriptionArgsJson><![CDATA[]]></SubscriptionArgsJson>
+    </EventSubscription>
+  </EventSubscriptions>
+  <EventUnSubscriptions>
+    <EventSubscription event="RegistryChangeEvent" notifyMode="launchIfNotRunning" noDelay="false" adoptedNotifyPolicy="false">
+      <SubscriptionArgsJson><![CDATA[
+            {"Keys": [
+				{"FriendlyName":"CommercialVantage","KeyPath": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Lenovo\\Commercial Vantage", "Is32BitView": false},
+				]}
+          	  ]]></SubscriptionArgsJson>
+    </EventSubscription>
+  </EventUnSubscriptions>
+  <Settings>
+    <Setting key="TxPublic"><![CDATA[AU00000001|
+      IN00000007|
+      AT00000001|
+      FR00000002|
+      DE00000001|
+      IE00000001|
+      ES00000001|
+      CH00000001|
+      GB00000003|
+      GB00000005|
+      BR00000004|
+      MX00000003|
+      CA00000002|
+      US00000001]]></Setting>
+    <Setting key="TxSMB"><![CDATA[NZ00000001|
+      HK00000001|
+      KR00000001|
+      MY00000001|
+      PH00000001|
+      SG00000001|
+      TW00000001|
+      TH00000001|
+      JP00000001|
+      BE00000001|
+      DK00000004|
+      FI00000001|
+      IT00000001|
+      NL00000002|
+      NO00000002|
+      PT00000001|
+      SE00000001|
+      AR00000003|
+      CL00000003|
+      CO00000003|
+      PE00000003|      
+      AU00000013|
+      IN00000008|
+      AT00000002|
+      FR00000003|
+      DE00000002|
+      IE00000002|
+      ES00000002|
+      CH00000002|
+      GB00000004|
+      BR00000006|
+      MX00000008|
+      CA00000003|
+      US00000013]]></Setting>
+  </Settings>
+<Signature xmlns="http://www.w3.org/2000/09/xmldsig#"><SignedInfo><CanonicalizationMethod Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315" /><SignatureMethod Algorithm="http://www.w3.org/2000/09/xmldsig#rsa-sha1" /><Reference URI=""><Transforms><Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature" /><Transform Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315" /></Transforms><DigestMethod Algorithm="http://www.w3.org/2000/09/xmldsig#sha1" /><DigestValue>58gzZbvEr37XxadMNM4pVB7MPG0=</DigestValue></Reference></SignedInfo><SignatureValue>hAtEXQK1/bKsHthzP/halNhrtn/MLVACjJ/u/x+tbPaixbCk6X/eLvL5Z5rSQ+3JWZfdFAh1N4vLcL5VBClHaCih+q9cCsFQIRamy8yXe+6h3KeVzR0t2Xtdu/iZH37K8BmQM+VqxVBIyP3FxNTf7dBnLnVn1foBdxV0IxiTVpmDjSbcpNLIXNY5yT5iPqnVoFI1LIVPE9tEeGr7hn+uUCcLLpT3f7mjYTFSohIBn9A7cbrb9eCQrlo7cZuOEXCiSseUxBZU95T4IGfBL3/E6eEAUB2wQOJQ0rHNplssR8n16VtR09pAHeMvE+mzKozoDVYXwawy8zuWqV2rD7m3aw==</SignatureValue><KeyInfo><X509Data><X509Certificate>MIIE9jCCA96gAwIBAgIQVxYYDbfUmJ3EoXCD3Pp1ZzANBgkqhkiG9w0BAQsFADB/MQswCQYDVQQGEwJVUzEdMBsGA1UEChMUU3ltYW50ZWMgQ29ycG9yYXRpb24xHzAdBgNVBAsTFlN5bWFudGVjIFRydXN0IE5ldHdvcmsxMDAuBgNVBAMTJ1N5bWFudGVjIENsYXNzIDMgU0hBMjU2IENvZGUgU2lnbmluZyBDQTAeFw0xNTAxMTMwMDAwMDBaFw0xODAxMTIyMzU5NTlaMF4xCzAJBgNVBAYTAlVTMRcwFQYDVQQIEw5Ob3J0aCBDYXJvbGluYTEUMBIGA1UEBxMLTW9ycmlzdmlsbGUxDzANBgNVBAoUBkxFTk9WTzEPMA0GA1UEAxQGTEVOT1ZPMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtwVWMufFrSa68v9h+qMIEPTNZrZcxPzdiOoDfdTuX4A51yhSpbcySu9MbeXsu4Zg8f29nQMYnYsxSVfAUpaed3Sjjnff2k6/WHpSfoGzf5oDWrzY3Nss64VrE2/C3FZ0XVlp/xRAOO51MyRQ14Pz0KVOggw4LXgjQ8Tyy379Fi9CiDdBLmSFBt2rDoGVPfiiu0XPg6H6r/jw4U3sQ2iw1eyFWXa+tKqHm4uJKvWzWZWd5Wsls4iWx5RhHgT7+O3fLRc1FPf8oXl5QdVer/1UHGHN4wRbEJDDJWKhCUCbpzLxCkd1FIxMPQgojbiz9TkBBLi35zYzhHeRABHm1DX/BQIDAQABo4IBjTCCAYkwCQYDVR0TBAIwADAOBgNVHQ8BAf8EBAMCB4AwKwYDVR0fBCQwIjAgoB6gHIYaaHR0cDovL3N2LnN5bWNiLmNvbS9zdi5jcmwwZgYDVR0gBF8wXTBbBgtghkgBhvhFAQcXAzBMMCMGCCsGAQUFBwIBFhdodHRwczovL2Quc3ltY2IuY29tL2NwczAlBggrBgEFBQcCAjAZDBdodHRwczovL2Quc3ltY2IuY29tL3JwYTATBgNVHSUEDDAKBggrBgEFBQcDAzBXBggrBgEFBQcBAQRLMEkwHwYIKwYBBQUHMAGGE2h0dHA6Ly9zdi5zeW1jZC5jb20wJgYIKwYBBQUHMAKGGmh0dHA6Ly9zdi5zeW1jYi5jb20vc3YuY3J0MB8GA1UdIwQYMBaAFJY7U/B5M5evfYPvLivMyreGHnJmMB0GA1UdDgQWBBRSMmHtmvK1hUveuxeoJ/Jwj5J18jARBglghkgBhvhCAQEEBAMCBBAwFgYKKwYBBAGCNwIBGwQIMAYBAQABAf8wDQYJKoZIhvcNAQELBQADggEBAHW49q6GgSXkLVnqgvw2Zpsz7mqr3TOb9OXM4KOnGQWUpfYnT/HaJbHOpH46LlgOwBd9hVyOI5ON6S0JSe6gcp49NZ2aoYvyIqq+k6xsr0QxVqHzPD0gOotwWBXKhg0+CMyxIuKYAjXNxvnzBqeAmyRbZoGvFdPeqbGpm+kvS+MeMTdy8gmXMZCj9f2KhDNjm2gYjKAVEeyodrs/LqrYsAMB4+ie099pA5++gBM892Z4DEREh14Y1Ydv/sLsAtOrkNeGlRgnoTklzFVqaHHm55T/c6VzHjKabNHb/t8Wt3psevQUnN4KqxyHrk1oQp8V3wzJNNum4tA4+Dc5w9uUgRc=</X509Certificate></X509Data></KeyInfo></Signature></Addin>

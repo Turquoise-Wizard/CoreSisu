@@ -73,16 +73,16 @@ Describe 'Remove-LenovoVantageApp' {
         New-Item -ItemType 'Directory' -Path $packagePath -Force | Out-Null
         Set-Content -LiteralPath (Join-Path -Path $packagePath -ChildPath $lenovoInstallerName) -Value 'x'
         New-Item -ItemType 'Directory' -Path $permanentFolderPath | Out-Null
-        $script:fakeService = [PSCustomObject]@{ Name = 'VantageService' }
+        $script:fakeService = [PSCustomObject]@{ Name = 'LenovoVantageService' }
         Remove-LenovoVantageApp | Should -BeTrue
         Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 1 -Exactly -ParameterFilter {
             $ArgumentList -eq 'Uninstall -Vantage' -and $FilePath -like "$sourceFolderPath*"
         }
     }
 
-    It 'does not run Uninstall -Vantage when only the ThinInstaller install is present' {
+    It 'does not run Uninstall -Vantage when only the Lite and SU Helper install is present' {
         Set-Content -LiteralPath $suHelperPath -Value 'x'
-        $script:fakeService = [PSCustomObject]@{ Name = 'VantageService' }
+        $script:fakeService = [PSCustomObject]@{ Name = 'LenovoVantageService' }
         Remove-LenovoVantageApp | Should -BeFalse
         Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 0 -Exactly
     }
@@ -156,7 +156,7 @@ Describe 'Remove-LenovoVantageApp' {
         New-Item -ItemType 'Directory' -Path $packagePath -Force | Out-Null
         Set-Content -LiteralPath (Join-Path -Path $packagePath -ChildPath $lenovoInstallerName) -Value 'x'
         New-Item -ItemType 'Directory' -Path $permanentFolderPath | Out-Null
-        $script:fakeService = [PSCustomObject]@{ Name = 'VantageService' }
+        $script:fakeService = [PSCustomObject]@{ Name = 'LenovoVantageService' }
         Mock -CommandName 'Test-InstallerSignature' -MockWith { throw 'bad signature' }
         { Remove-LenovoVantageApp } | Should -Not -Throw
         Should -Invoke -CommandName 'Test-InstallerSignature' -Times 1 -Exactly -ParameterFilter {
@@ -177,7 +177,8 @@ Describe 'Remove-LenovoVantageApp' {
                 UninstallString = 'MsiExec.exe /X{11111111-2222-3333-4444-555555555555}'
             })
         { Remove-LenovoVantageApp } | Should -Not -Throw
-        Get-Content -LiteralPath $logPath -Raw | Should -Match 'WARNING.*Could not list Appx package.*appx service down'
+        Get-Content -LiteralPath $logPath -Raw |
+            Should -Match 'WARNING.*Could not list Appx package.*appx service down'
         Should -Invoke -CommandName 'Remove-AppxProvisionedPackage' -Times 1 -Exactly
         Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 1 -Exactly
     }

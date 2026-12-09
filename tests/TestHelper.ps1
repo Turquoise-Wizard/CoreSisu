@@ -1,4 +1,4 @@
-$scriptUnderTestPath = Join-Path -Path $PSScriptRoot -ChildPath '..\UpdateFirmware-Claude.ps1'
+$scriptUnderTestPath = Join-Path -Path $PSScriptRoot -ChildPath '..\UpdateFirmware.ps1'
 $scriptUnderTestPath = [System.IO.Path]::GetFullPath($scriptUnderTestPath)
 
 

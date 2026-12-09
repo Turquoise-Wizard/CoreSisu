@@ -2,8 +2,8 @@
 <#
 .SYNOPSIS
     Installs the vendor update tool (Dell Command | Update, HP Image Assistant or Lenovo Commercial
-    Vantage) and applies all available updates (BIOS, firmware, drivers) silently, WITHOUT restarting
-    the computer.
+    Vantage Lite with SU Helper) and applies all available updates (BIOS, firmware, drivers) silently,
+    WITHOUT restarting the computer.
 
 .DESCRIPTION
     DEPLOYMENT RUN (script started from SCCM / a share / USB, i.e. not from the saved copy)
@@ -25,7 +25,7 @@
     Run even if the last successful run is less than 14 days old (saved copy only).
 
 .EXAMPLE
-    .\UpdateFirmware-Claude.ps1
+    .\UpdateFirmware.ps1
 
     Deployment run: stores the password, saves the copy, registers the task and applies updates.
 
@@ -70,7 +70,9 @@ $biosPassword = '<BIOS_PASSWORD>'
 $dellInstallerName = 'Dell_Command_Update_5.7.2.EXE'
 $hpInstallerName = 'HP_Image-Assistant_5.3.4.exe'
 $lenovoPackageFolderName = 'LenovoCommercialVantage'
-$lenovoInstallerName = 'Lenovo Commercial Vantage.exe'
+$lenovoInstallerName = 'VantageInstaller.exe'
+# Lite = the Vantage service and add-ins without the Vantage app; SuHelper = the SU Helper command line tool.
+$lenovoInstallArguments = 'Install -Lite -SuHelper'
 $lenovoSuHelperSetupRelativePath = 'SystemUpdate\SuHelperSetup.exe'
 $lenovoAppxNames = @(
     'E046963F.LenovoCompanion'
@@ -79,11 +81,13 @@ $lenovoAppxNames = @(
 )
 $lenovoUpdateToolNames = @('Lenovo System Update', 'Lenovo Now', 'Lenovo Service Bridge')
 $suHelperPath = Join-Path -Path $env:ProgramFiles -ChildPath 'Lenovo\SUHelper\suhelper.exe'
-$lenovoServiceName = 'VantageService'
-$lenovoScheduledTaskPath = '\Lenovo\ImController\Plugins\'
+$lenovoServiceName = 'LenovoVantageService'
+# The System Update add-in's own auto-update triggers: weekly, monthly and once after installation.
+$lenovoScheduledTaskPath = '\Lenovo\Vantage\Schedule\'
 $lenovoScheduledTaskNames = @(
-    'LenovoSystemUpdatePlugin_WeeklyTask'
-    'LenovoSystemUpdatePlugin_TVSUUpdateTask_Once'
+    'LenovoSystemUpdateAddin_WeeklyTask'
+    'LenovoSystemUpdateAddin_TVSUUpdateTask'
+    'LenovoSystemUpdateAddin_TVSUUpdateTask_Once'
 )
 $lenovoFileLoggerPath = 'HKLM:\SOFTWARE\WOW6432Node\Lenovo\VantageService\FileLogger'
 # $true = a pending BIOS package on a BitLocker machine suspends BitLocker for one restart so it can be
@@ -1466,20 +1470,23 @@ function Remove-LenovoVantageApp {
 }
 
 
-function Install-LenovoThinInstaller {
+function Install-LenovoVantageLite {
     <#
     .SYNOPSIS
-    Installs Lenovo Commercial Vantage in ThinInstaller mode, which provides SU Helper.
+    Installs Lenovo Commercial Vantage Lite and SU Helper.
 
     .DESCRIPTION
     Does nothing when SU Helper and the Vantage service are already present. Otherwise it verifies the
     signatures of the installer and SuHelperSetup.exe in the package folder, runs the installer with
-    'Install -ThinInstaller', waits for the Lenovo.Vantage.InstallerHelper process to finish (30 minutes
-    at most), checks that SU Helper exists and starts the Vantage service if it is not running.
+    $lenovoInstallArguments ('Install -Lite -SuHelper': the Vantage service and add-ins without the Vantage
+    app, plus SU Helper), waits for the Lenovo.Vantage.InstallerHelper process to finish (30 minutes at
+    most), checks that SU Helper exists and starts the Vantage service if it is not running.
+    The installer refuses to install Lite over a standard Vantage; Remove-LenovoVantageApp runs
+    'Uninstall -Vantage' before this when it removed a Vantage app or SU Helper is missing.
     Logs nothing when there is nothing to install.
 
     .EXAMPLE
-    Install-LenovoThinInstaller
+    Install-LenovoVantageLite
 
     .OUTPUTS
     None
@@ -1499,15 +1506,17 @@ function Install-LenovoThinInstaller {
     Test-InstallerSignature -Path $installerPath -SignerPattern 'Lenovo'
     Test-InstallerSignature -Path $suHelperSetupPath -SignerPattern 'Lenovo'
 
-    if (-not $PSCmdlet.ShouldProcess($installerPath, 'Install Lenovo Commercial Vantage (ThinInstaller)')) {
+    if (-not $PSCmdlet.ShouldProcess($installerPath, 'Install Lenovo Commercial Vantage Lite and SU Helper')) {
         return
     }
 
-    Write-UpdateLog -Level 'INFO' -Message 'Installing Lenovo Commercial Vantage in ThinInstaller mode'
+    Write-UpdateLog -Level 'INFO' -Message (
+        "Installing Lenovo Commercial Vantage Lite and SU Helper ($lenovoInstallArguments)"
+    )
     $installParameters = @{
         FilePath       = $installerPath
-        ArgumentList   = 'Install -ThinInstaller'
-        Description    = 'Lenovo Commercial Vantage ThinInstaller installation'
+        ArgumentList   = $lenovoInstallArguments
+        Description    = 'Lenovo Commercial Vantage Lite and SU Helper installation'
         TimeoutMinutes = 30
     }
     Invoke-NativeProcess @installParameters | Out-Null
@@ -1542,13 +1551,13 @@ function Install-LenovoThinInstaller {
 function Set-LenovoVantageConfiguration {
     <#
     .SYNOPSIS
-    Disables Lenovo's own update tasks and turns on Vantage file logging.
+    Disables Lenovo's own System Update scheduled tasks.
 
     .DESCRIPTION
-    Disables the Lenovo System Update scheduled tasks so that only this script applies updates. A task that
-    does not exist is logged and skipped, and a task that is already disabled is left alone. Then it sets
-    LenovoVantageShell and AllLogs to Trace under the Vantage service FileLogger key, creating the key if
-    needed. Running it again gives the same state.
+    Disables the System Update add-in's weekly, monthly and run-once auto-update tasks under
+    $lenovoScheduledTaskPath so that only this script applies updates. A task that does not exist is logged
+    and skipped, and a task that is already disabled is left alone. Running it again gives the same state.
+    Call it after Install-LenovoVantageLite, because the add-in creates the tasks.
 
     .EXAMPLE
     Set-LenovoVantageConfiguration
@@ -1577,6 +1586,29 @@ function Set-LenovoVantageConfiguration {
             }
         }
     }
+}
+
+
+function Enable-LenovoVantageLogging {
+    <#
+    .SYNOPSIS
+    Turns on Lenovo Vantage file logging.
+
+    .DESCRIPTION
+    Sets LenovoVantageShell and AllLogs to Trace under the Vantage service FileLogger key, creating the key
+    if needed (Lenovo's documented way to enable logging, which is off by default). The logs are written
+    under $lenovoLogSourcePath, one subfolder per component. Call it before Install-LenovoVantageLite so the
+    service starts with logging on. Running it again gives the same state.
+
+    .EXAMPLE
+    Enable-LenovoVantageLogging
+
+    .OUTPUTS
+    None
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    [OutputType([void])]
+    param()
 
     if ($PSCmdlet.ShouldProcess($lenovoFileLoggerPath, 'Enable Vantage file logging')) {
         if (-not (Test-Path -LiteralPath $lenovoFileLoggerPath)) {
@@ -1657,8 +1689,10 @@ function Copy-LenovoLog {
 
     .DESCRIPTION
     Copies every *.log file under $lenovoLogSourcePath to the log folder with a computer name prefix so
-    Copy-UpdateLog sends them to the share. Each file has its own try/catch, so one locked file does not
-    stop the rest. A failure is logged as a WARNING and never thrown.
+    Copy-UpdateLog sends them to the share. Vantage writes one subfolder per component, so the subfolder
+    path is part of the copy name (<computer>-Lenovo-<subfolder>-<file>) and files with the same name do
+    not overwrite each other. Each file has its own try/catch, so one locked file does not stop the rest.
+    A failure is logged as a WARNING and never thrown.
 
     .EXAMPLE
     Copy-LenovoLog
@@ -1674,7 +1708,8 @@ function Copy-LenovoLog {
         return
     }
     try {
-        $logFiles = @(Get-ChildItem -LiteralPath $lenovoLogSourcePath -Filter '*.log' -Recurse -File)
+        $sourceRootPath = (Get-Item -LiteralPath $lenovoLogSourcePath).FullName.TrimEnd('\')
+        $logFiles = @(Get-ChildItem -LiteralPath $sourceRootPath -Filter '*.log' -Recurse -File)
     }
     catch {
         $errorRecord = $_
@@ -1685,7 +1720,8 @@ function Copy-LenovoLog {
     }
     foreach ($logFile in $logFiles) {
         try {
-            $copyName = "$computerName-Lenovo-$($logFile.Name)"
+            $relativePath = $logFile.FullName.Substring($sourceRootPath.Length).TrimStart('\')
+            $copyName = "$computerName-Lenovo-$($relativePath -replace '\\', '-')"
             $copyParameters = @{
                 LiteralPath = $logFile.FullName
                 Destination = Join-Path -Path $logFolderPath -ChildPath $copyName
@@ -1712,10 +1748,12 @@ function Invoke-LenovoUpdate {
     Takes a history snapshot, optionally suspends BitLocker for one restart when a BIOS package is pending,
     runs SU Helper with -noreboot and compares the history afterwards. Sets $script:retryNeeded when SU
     Helper is busy and $script:vendorRestartRequired when a package needs a restart. Throws when a package
-    failed. When this run suspended BitLocker, it is resumed only when the outcome shows that no BIOS
-    update was staged: the update was declined, SU Helper was busy or reported a parameter error, or the
-    history after the update still lists every pending BIOS row unchanged or failed. Any other outcome
-    (an unexpected exit code, a timeout, an unreadable history, a missing row or an unrecognized status)
+    failed. SU Helper's exit code 0 only means that the update session was triggered, so the result comes
+    from the Lenovo_Updates history and the session may still be running when it is read. When this run
+    suspended BitLocker, it is resumed only when the outcome shows that no BIOS update was staged: the
+    update was declined, SU Helper was busy or reported a parameter error, or every pending BIOS row is
+    still in the history and now reports a failure. Any other outcome (an unchanged BIOS row, an
+    unexpected exit code, a timeout, an unreadable history, a missing row or an unrecognized status)
     leaves BitLocker suspended until the next restart, which is safer than flashing a staged BIOS with
     BitLocker on. Lenovo's own logs are copied in every case. The caller checks Test-BiosUpdatePower first.
 
@@ -1814,6 +1852,9 @@ function Invoke-LenovoUpdate {
             $noBiosStaged = $true
             throw "Lenovo SU Helper reported a parameter error (exit code $updateExitCode)"
         }
+        Write-UpdateLog -Level 'INFO' -Message (
+            'SU Helper triggered the update session; reading the results from the Lenovo update history'
+        )
 
         $baselineStatus = @{}
         foreach ($row in $baseline) {
@@ -1832,17 +1873,27 @@ function Invoke-LenovoUpdate {
             }
         }
 
-        # No BIOS update was staged only if every pending BIOS row is still in the history and every BIOS
-        # row that changed now reports a failure. A missing row or an unrecognized status is unknown.
-        $afterIds = @($afterRows | ForEach-Object { [string]$_.PackageID })
-        $missingBiosRows = @($biosPending | Where-Object { [string]$_.PackageID -notin $afterIds })
+        # No BIOS update was staged only if every pending BIOS row is still in the history and now reports
+        # a failure. An unchanged row is unknown too: SU Helper may return before its session has finished.
+        $afterStatus = @{}
+        foreach ($row in $afterRows) {
+            $afterStatus[[string]$row.PackageID] = [string]$row.Status
+        }
         $unsettledBiosRows = @(
+            $biosPending | Where-Object {
+                $packageId = [string]$_.PackageID
+                -not $afterStatus.ContainsKey($packageId) -or
+                $afterStatus[$packageId] -notmatch $lenovoFailedStatusPattern -or
+                $afterStatus[$packageId] -eq [string]$_.Status
+            }
+        )
+        $changedBiosRows = @(
             $changedRows | Where-Object {
                 $_.Title -match $lenovoBiosTitlePattern -and
                 [string]$_.Status -notmatch $lenovoFailedStatusPattern
             }
         )
-        $noBiosStaged = ($missingBiosRows.Count -eq 0 -and $unsettledBiosRows.Count -eq 0)
+        $noBiosStaged = ($unsettledBiosRows.Count -eq 0 -and $changedBiosRows.Count -eq 0)
 
         foreach ($row in $changedRows) {
             $rowLevel = 'INFO'
@@ -2220,7 +2271,18 @@ try {
         }
     }
     elseif ($vendor -eq 'Lenovo') {
-        Install-LenovoThinInstaller
+        # Best effort, and before the install so the Vantage service starts with logging on.
+        try {
+            Enable-LenovoVantageLogging
+        }
+        catch {
+            $errorRecord = $_
+            Write-UpdateLog -Level 'WARNING' -Message (
+                "Vantage file logging could not be enabled: $($errorRecord.Exception.Message)"
+            )
+        }
+
+        Install-LenovoVantageLite
 
         # Best effort: a failure here must not stop the updates themselves.
         try {
@@ -2229,8 +2291,7 @@ try {
         catch {
             $errorRecord = $_
             Write-UpdateLog -Level 'WARNING' -Message (
-                "Lenovo's own update tasks or logging could not be configured: " +
-                $errorRecord.Exception.Message
+                "Lenovo's own update tasks could not be disabled: $($errorRecord.Exception.Message)"
             )
         }
 

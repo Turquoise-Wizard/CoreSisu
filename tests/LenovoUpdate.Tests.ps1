@@ -173,13 +173,19 @@ Describe 'Invoke-LenovoUpdate' {
         Get-Content -LiteralPath $logPath -Raw | Should -Match "WARNING.*'Package skip' was not installed"
     }
 
-    It 'copies Lenovo logs to the log folder with a computer name prefix' {
-        New-Item -ItemType 'Directory' -Path (Join-Path -Path $lenovoLogSourcePath -ChildPath 'sub') -Force |
-            Out-Null
-        Set-Content -LiteralPath (Join-Path -Path $lenovoLogSourcePath -ChildPath 'sub\vantage.log') -Value 'x'
+    It 'copies Lenovo logs to the log folder with a computer name and subfolder prefix' {
+        foreach ($componentName in 'sub', 'other') {
+            $componentPath = Join-Path -Path $lenovoLogSourcePath -ChildPath $componentName
+            New-Item -ItemType 'Directory' -Path $componentPath -Force | Out-Null
+            $componentLogPath = Join-Path -Path $componentPath -ChildPath 'vantage.log'
+            Set-Content -LiteralPath $componentLogPath -Value $componentName
+        }
         Invoke-LenovoUpdate
-        $copiedPath = Join-Path -Path $logFolderPath -ChildPath "$computerName-Lenovo-vantage.log"
-        Test-Path -LiteralPath $copiedPath | Should -BeTrue
+        foreach ($componentName in 'sub', 'other') {
+            $copyName = "$computerName-Lenovo-$componentName-vantage.log"
+            $copiedPath = Join-Path -Path $logFolderPath -ChildPath $copyName
+            Get-Content -LiteralPath $copiedPath | Should -Be $componentName
+        }
     }
 
     Context 'BitLocker resume when no BIOS update is staged' {
@@ -196,10 +202,19 @@ Describe 'Invoke-LenovoUpdate' {
             Get-Content -LiteralPath $logPath -Raw | Should -Match 'INFO.*BitLocker.*resumed.*no BIOS update'
         }
 
-        It 'resumes BitLocker once when the BIOS row is unchanged' {
+        It 'stays suspended when the BIOS row is unchanged, because the session may still be running' {
             $script:historyAfter = @(New-FakeUpdateRow -PackageID 'bios' -Status 'Available' -Title 'BIOS 1.2')
             Invoke-LenovoUpdate
-            Should -Invoke -CommandName 'Resume-BitLocker' -Times 1 -Exactly
+            Should -Invoke -CommandName 'Resume-BitLocker' -Times 0 -Exactly
+            Get-Content -LiteralPath $logPath -Raw | Should -Match 'WARNING.*BitLocker stays suspended'
+        }
+
+        It 'stays suspended when an unchanged failed BIOS row was already failing before this run' {
+            $script:historyScan = @(New-FakeUpdateRow -PackageID 'bios' -Status 'Failed' -Title 'BIOS 1.2')
+            $script:historyAfter = $script:historyScan
+            Invoke-LenovoUpdate
+            Should -Invoke -CommandName 'Suspend-BitLocker' -Times 1 -Exactly
+            Should -Invoke -CommandName 'Resume-BitLocker' -Times 0 -Exactly
         }
 
         It 'resumes BitLocker when the BIOS row changes to a failed status' {

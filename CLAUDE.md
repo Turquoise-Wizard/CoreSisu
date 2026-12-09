@@ -4,23 +4,30 @@ This file guides Claude Code (claude.ai/code) when it works in this repository.
 
 ## What this is
 
-A single PowerShell script, `UpdateFirmware-Claude.ps1`. It installs the vendor update tool on Dell, HP or Lenovo machines and silently applies BIOS, firmware and driver updates **without ever restarting the computer**. It is meant to be deployed through SCCM, a share or USB. After that it maintains itself through a daily scheduled task that runs as SYSTEM.
+A single PowerShell script, `UpdateFirmware.ps1`. It installs the vendor update tool on Dell, HP or Lenovo machines and silently applies BIOS, firmware and driver updates **without ever restarting the computer**. It is meant to be deployed through SCCM, a share or USB. After that it maintains itself through a daily scheduled task that runs as SYSTEM.
 
 Other files in the repo:
 - `Dell_Command_Update_5.7.2.EXE`: the Dell Command | Update installer (about 100 MB). The script refers to it by name in `$dellInstallerName`.
 - `HP_Image-Assistant_5.3.4.exe`: the HP Image Assistant installer (`$hpInstallerName`).
 - `BPW.bin`: no code refers to it. It is probably an HP BIOS password file left from an older approach. Treat it as sensitive and do not print its contents.
-- `LenovoCommercialVantage\`: the Lenovo Commercial Vantage package (`Lenovo Commercial Vantage.exe`, `SystemUpdate\SuHelperSetup.exe`, `config.json` and add-ins). The script refers to the folder by name in `$lenovoPackageFolderName`.
+- `LenovoCommercialVantage\`: the Lenovo Commercial Vantage Enterprise package. The script refers to the folder by name in `$lenovoPackageFolderName`. It contains:
+  - `VantageInstaller.exe` (`$lenovoInstallerName`)
+  - `SystemUpdate\SuHelperSetup.exe`
+  - `config.json`
+  - `AppPackage\`: the msixbundle. `Install -Lite` extracts the Vantage service setup from it, so it must stay.
+  - `LVSAddins\`: the add-ins. The owner removed the ones that aren't needed; `LenovoSystemUpdateAddin` and `VantageCoreAddin` are required.
+  - `VantageDisableAutomaticSystemUpdates.reg`: a group-policy file. It is **not** used, because this project never writes group policies.
+  - The msixbundle is about 525 MB, which is over GitHub's 100 MB file limit without Git LFS.
 - `tests\`: Pester tests. They load the script through its AST and never run the main block. Run them with `tests\Invoke-Test.ps1`.
 - `README.md`: a one-line description.
 
-Older script variants (`UpdateFirmware.ps1`, `UpdateFirmware – Oma.ps1`, `ManufacturerUpdates - Alkuperäinen.ps1`) are in git history but deleted from the working tree. "Oma" is Finnish for "own" and "Alkuperäinen" means "original". `UpdateFirmware-Claude.ps1` is the current script.
+Older script variants (an older `UpdateFirmware.ps1`, `UpdateFirmware – Oma.ps1`, `ManufacturerUpdates - Alkuperäinen.ps1`) are in git history but deleted from the working tree. "Oma" is Finnish for "own" and "Alkuperäinen" means "original". The current script was called `UpdateFirmware-Claude.ps1` until commit `a286f93` renamed it to `UpdateFirmware.ps1`.
 
 There is no build and no linter. The Pester suite in `tests\` covers the helpers and the main-flow wiring. Run it with `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\Invoke-Test.ps1` from the repo root. To check a change without running it (running it needs admin rights and changes the machine), parse the script:
 
 ```powershell
 $errors = $null
-[System.Management.Automation.Language.Parser]::ParseFile("$PWD\UpdateFirmware-Claude.ps1", [ref]$null, [ref]$errors) | Out-Null
+[System.Management.Automation.Language.Parser]::ParseFile("$PWD\UpdateFirmware.ps1", [ref]$null, [ref]$errors) | Out-Null
 $errors
 ```
 
@@ -76,9 +83,13 @@ The main flow at the bottom of the script:
 
 **Lenovo branch:**
 - runs `Remove-LenovoVantageApp` every day, before `Test-UpdateDue`. It removes the other Lenovo apps (the Vantage and Companion Appx packages, Lenovo System Update, Lenovo Now, Lenovo Service Bridge).
-- `Install-LenovoThinInstaller` installs Lenovo Commercial Vantage in ThinInstaller mode from the `LenovoCommercialVantage\` folder (`Install -ThinInstaller`), which provides SU Helper. It does nothing if SU Helper and the Vantage service are already there. An install failure is not caught, so it ends the run with exit code 1.
-- `Set-LenovoVantageConfiguration` disables Lenovo's own scheduled update tasks under `\Lenovo\ImController\Plugins\` and turns on Vantage file logging. It is best effort: a failure is logged as a WARNING and the run goes on.
-- `Invoke-LenovoUpdate` runs SU Helper with `-autoupdate -reboottype 0,3,5 -noreboot`. Packages that need a restart are installed, but the restart is never done. If `$lenovoSuspendBitLockerForBios` is true, a `-scanonly` run first finds out whether a BIOS package is pending, and BitLocker is then suspended for one restart (`Suspend-BitLocker -RebootCount 1`) before the install. If this run suspended BitLocker, the `finally` block calls `Resume-BitLocker` only when the outcome shows that no BIOS update was staged: the update was declined, SU Helper was busy or reported a parameter error (exit 1), or the history after the update still lists every pending BIOS row unchanged or failed. In every other case (a staged BIOS, exit 3, a timeout, an unreadable history, a missing row or an unrecognized status) BitLocker stays suspended with a WARNING and resumes itself after the next restart. Staying suspended is the safer mistake: a staged BIOS flashed with BitLocker on can ask for the recovery key. If it is false, BIOS packages are left out. Lenovo's own logs are copied in every case.
+- `Enable-LenovoVantageLogging` runs before the install, so the service starts with logging on. It turns on Vantage file logging in the documented way: `LenovoVantageShell` and `AllLogs` are set to `Trace` under `HKLM:\SOFTWARE\WOW6432Node\Lenovo\VantageService\FileLogger`. The logs go to `%ProgramData%\Lenovo\Vantage\Logs\<component>\`. It is best effort: a failure is logged as a WARNING.
+- `Install-LenovoVantageLite` runs `VantageInstaller.exe Install -Lite -SuHelper` (`$lenovoInstallArguments`) from the `LenovoCommercialVantage\` folder. That installs only the Vantage service and add-ins (no Vantage app) and SU Helper.
+  - It does nothing if SU Helper and the `LenovoVantageService` service are already there.
+  - The installer refuses to install Lite over a standard Vantage. `Remove-LenovoVantageApp` runs `Uninstall -Vantage` first in that case.
+  - An install failure is not caught, so it ends the run with exit code 1.
+- `Set-LenovoVantageConfiguration` disables the System Update add-in's own auto-update tasks under `\Lenovo\Vantage\Schedule\`: `LenovoSystemUpdateAddin_WeeklyTask`, `_TVSUUpdateTask` (monthly) and `_TVSUUpdateTask_Once`. Only this script applies updates. It runs after the install, because the add-in creates the tasks, and it is best effort.
+- `Invoke-LenovoUpdate` runs SU Helper with `-autoupdate -reboottype 0,3,5 -noreboot`. Packages that need a restart are installed, but the restart is never done. If `$lenovoSuspendBitLockerForBios` is true, a `-scanonly` run first finds out whether a BIOS package is pending, and BitLocker is then suspended for one restart (`Suspend-BitLocker -RebootCount 1`) before the install. If this run suspended BitLocker, the `finally` block calls `Resume-BitLocker` only when the outcome shows that no BIOS update was staged: the update was declined, SU Helper was busy or reported a parameter error (exit 1), or every pending BIOS row is still in the history and changed to a failed status. SU Helper's exit code 0 only means the update session was triggered, so the session may still be running when the history is read. That is why an unchanged BIOS row also counts as unknown. In every other case (a staged BIOS, an unchanged BIOS row, exit 3, a timeout, an unreadable history, a missing row or an unrecognized status) BitLocker stays suspended with a WARNING and resumes itself after the next restart. Staying suspended is the safer mistake: a staged BIOS flashed with BitLocker on can ask for the recovery key. If it is false, BIOS packages are left out. Lenovo's own logs are copied in every case, named `<PC>-Lenovo-<component>-<file>.log`.
 - exit codes handled: `0` is accepted; `2` means SU Helper is busy, so the run is deferred (`$lenovoBusyExitCode`); `1` (parameter error, `$lenovoParameterErrorExitCode`) and `3` throw.
 - the result is judged from the `root\Lenovo` WMI update history (`Get-LenovoUpdateHistory`), read before and after the run. A restart status sets `$script:vendorRestartRequired`. A failed row makes the function throw `Lenovo update failed for: ...`. The main block catches that only to run `Test-PendingRestart` (so the restart marker is still written for packages that succeeded), then rethrows.
 - **Not yet verified on real hardware (plan Task 9).** The main branch must not be deployed to Lenovo machines until that check is done.
@@ -103,7 +114,7 @@ The script follows the PowerShell style guide below, which applies in full, exce
 - **Output:** use `Write-UpdateLog` instead of `Write-Verbose`/`Write-Warning`/`Write-Output`. The script runs as a SYSTEM task with no console, and the log file is what gets copied to the share.
 - **Credentials:** the BIOS password is a plain `[string]` and not a `[PSCredential]`. It is hardcoded once for deployment, stored DPAPI-encrypted, and passed to vendor tools that only accept plain text.
 - **Helpers read script-scope settings** (`$logPath`, `$permanentFolderPath` and the like) directly, because they are a single script's constants. Pass in values that vary per call, such as `-Force`, as parameters.
-- **`SupportsShouldProcess`:** the functions that change state (`Set-LockedFolderAcl`, `Remove-DellPasswordCache`, `Initialize-BiosPassword`, `Install-PermanentFile`, `Register-RecurringTask`, `Remove-LenovoVantageApp`, `Install-LenovoThinInstaller`, `Set-LenovoVantageConfiguration`, `Invoke-LenovoUpdate`, `Copy-LenovoLog`) support it, but the script itself does not take `-WhatIf`.
+- **`SupportsShouldProcess`:** the functions that change state (`Set-LockedFolderAcl`, `Remove-DellPasswordCache`, `Initialize-BiosPassword`, `Install-PermanentFile`, `Register-RecurringTask`, `Remove-LenovoVantageApp`, `Enable-LenovoVantageLogging`, `Install-LenovoVantageLite`, `Set-LenovoVantageConfiguration`, `Invoke-LenovoUpdate`, `Copy-LenovoLog`) support it, but the script itself does not take `-WhatIf`.
 - **Checks before finishing a change:** all lines must be at most 115 characters, `Invoke-ScriptAnalyzer` must report no findings, the script must parse in Windows PowerShell 5.1, and `tests\Invoke-Test.ps1` must pass.
 
 ---
