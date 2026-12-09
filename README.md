@@ -11,9 +11,15 @@
 [![Shell](https://img.shields.io/badge/PowerShell-5.1%2B%20%2F%207-5391FE?style=for-the-badge&logo=powershell)](#usage)
 [![License: MIT](https://img.shields.io/badge/License-MIT-00ff9d.svg?style=for-the-badge)](LICENSE)
 
-<p align="center">[Features](#-features) • [Supported Vendors](#-supported-vendors) • [Quick Start](#-quick-start) • [CLI Flags](#-cli-flags) • [Safety Checks](#-safety-checks)</p>
-
 </div>
+
+<p align="center">
+  
+[Features](#-features) • [Supported Vendors](#-supported-vendors) • [Quick Start](#-quick-start) • [CLI Flags](#-cli-flags) • [Safety Checks](#-safety-checks)
+
+</p>
+
+
 
 ---
 
