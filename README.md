@@ -2,9 +2,9 @@
 
 <img src="assets/asd.png" alt="CoreSisu" width="1280" />
 
-**Automated zero-touch BIOS/UEFI, firmware and driver updater for Dell, HP, and Lenovo machines.**
+**Lightweight package that goes in, installs, gets out.**
 
-**Lightweight package that goes in, installs and gets out.**
+**Automated zero-touch BIOS/UEFI, firmware and driver updater for Dell, HP, and Lenovo machines.**
 
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-0078D6?style=for-the-badge&logo=windows)](#prerequisites)
 [![Vendors](https://img.shields.io/badge/Vendors-Dell%20%7C%20HP%20%7C%20Lenovo-ff4b4b?style=for-the-badge)](#supported-vendors)
