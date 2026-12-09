@@ -71,6 +71,14 @@ $hpInstallerName = 'hp-hpia-5.3.4.exe'
 $lenovoPackageFolderName = 'LenovoCommercialVantage'
 $lenovoInstallerName = 'Lenovo Commercial Vantage.exe'
 $lenovoSuHelperSetupRelativePath = 'SystemUpdate\SuHelperSetup.exe'
+$lenovoAppxNames = @(
+    'E046963F.LenovoCompanion'
+    'E046963F.LenovoCompanionBeta'
+    'E046963F.LenovoSettingsforEnterprise'
+)
+$lenovoUpdateToolNames = @('Lenovo System Update', 'Lenovo Now', 'Lenovo Service Bridge')
+$suHelperPath = Join-Path -Path $env:ProgramFiles -ChildPath 'Lenovo\SUHelper\suhelper.exe'
+$lenovoServiceName = 'VantageService'
 $dcuPath = Join-Path -Path $env:SystemDrive -ChildPath 'Program Files\Dell\CommandUpdate\dcu-cli.exe'
 $dcuMinimumVersion = [version]'5.7.2'
 # 'enable' = BIOS updates are installed on BitLocker machines (BitLocker stays suspended until the next
@@ -1236,6 +1244,123 @@ function Get-UpdateVendor {
     throw "Unsupported manufacturer '$manufacturer'."
 }
 
+
+function Remove-LenovoVantageApp {
+    <#
+    .SYNOPSIS
+    Removes Lenovo Vantage, Lenovo Companion and the Lenovo update tools from this computer.
+
+    .DESCRIPTION
+    Removes the installed and provisioned Appx packages, the Lenovo System Update, Lenovo Now and Lenovo
+    Service Bridge desktop programs, and runs the Commercial Vantage 'Uninstall -Vantage' when the
+    headless Vantage service is present without SU Helper or an Appx package was just removed.
+    Logs only what it removes; a computer with nothing to remove produces no log lines.
+
+    .EXAMPLE
+    Remove-LenovoVantageApp
+
+    .OUTPUTS
+    System.Boolean
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    [OutputType([bool])]
+    param()
+
+    $removedAnything = $false
+    $removedAppx = $false
+
+    foreach ($appxName in $lenovoAppxNames) {
+        $packages = @(Get-AppxPackage -AllUsers -Name $appxName -ErrorAction 'SilentlyContinue')
+        foreach ($package in $packages) {
+            if ($PSCmdlet.ShouldProcess($package.PackageFullName, 'Remove Appx package')) {
+                Write-UpdateLog -Level 'INFO' -Message "Removing Appx package: $($package.PackageFullName)"
+                Remove-AppxPackage -Package $package.PackageFullName -AllUsers -ErrorAction 'Stop'
+                $removedAnything = $true
+                $removedAppx = $true
+            }
+        }
+    }
+
+    $provisionedPackages = @(
+        Get-AppxProvisionedPackage -Online -ErrorAction 'SilentlyContinue' |
+            Where-Object { $_.DisplayName -in $lenovoAppxNames }
+    )
+    foreach ($provisionedPackage in $provisionedPackages) {
+        if ($PSCmdlet.ShouldProcess($provisionedPackage.PackageName, 'Remove provisioned Appx package')) {
+            Write-UpdateLog -Level 'INFO' -Message (
+                "Removing provisioned Appx package: $($provisionedPackage.PackageName)"
+            )
+            Remove-AppxProvisionedPackage -Online -PackageName $provisionedPackage.PackageName -ErrorAction 'Stop'
+            $removedAnything = $true
+        }
+    }
+
+    $uninstallKeyPaths = @(
+        'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*'
+        'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
+    )
+    $installedPrograms = @(
+        Get-ItemProperty -Path $uninstallKeyPaths -ErrorAction 'SilentlyContinue' |
+            Where-Object { $_.DisplayName -and $_.UninstallString }
+    )
+    foreach ($toolName in $lenovoUpdateToolNames) {
+        foreach ($program in ($installedPrograms | Where-Object { $_.DisplayName -like "$toolName*" })) {
+            $uninstallString = [string]$program.UninstallString
+            if ($uninstallString -match '^\s*"?msiexec(\.exe)?"?\s+.*?(?<code>\{[0-9A-Fa-f-]+\})') {
+                $filePath = 'msiexec.exe'
+                $argumentList = "/x $($Matches['code']) /qn /norestart"
+            }
+            elseif ($uninstallString -match '^\s*"(?<exe>[^"]+)"') {
+                $filePath = $Matches['exe']
+                $argumentList = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+            }
+            else {
+                $filePath = ($uninstallString.Trim() -split '\s+/', 2)[0]
+                $argumentList = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+            }
+            if ($PSCmdlet.ShouldProcess($program.DisplayName, 'Uninstall program')) {
+                Write-UpdateLog -Level 'INFO' -Message "Uninstalling $($program.DisplayName)"
+                $uninstallParameters = @{
+                    FilePath       = $filePath
+                    ArgumentList   = $argumentList
+                    Description    = "Uninstall $($program.DisplayName)"
+                    TimeoutMinutes = 30
+                }
+                Invoke-NativeProcess @uninstallParameters | Out-Null
+                $removedAnything = $true
+            }
+        }
+    }
+
+    $vantageService = Get-Service -Name $lenovoServiceName -ErrorAction 'SilentlyContinue'
+    $suHelperMissing = -not (Test-Path -LiteralPath $suHelperPath -PathType 'Leaf')
+    if ($vantageService -and ($removedAppx -or $suHelperMissing)) {
+        try {
+            $installerPath = Join-Path -Path (Resolve-LenovoPackagePath) -ChildPath $lenovoInstallerName
+        }
+        catch {
+            $errorRecord = $_
+            Write-UpdateLog -Level 'WARNING' -Message (
+                "Cannot remove Vantage service: $($errorRecord.Exception.Message)"
+            )
+            return $removedAnything
+        }
+        if ($PSCmdlet.ShouldProcess($installerPath, 'Run Uninstall -Vantage')) {
+            Write-UpdateLog -Level 'INFO' -Message 'Removing the Lenovo Vantage service (Uninstall -Vantage)'
+            $vantageParameters = @{
+                FilePath       = $installerPath
+                ArgumentList   = 'Uninstall -Vantage'
+                Description    = 'Lenovo Commercial Vantage Uninstall -Vantage'
+                TimeoutMinutes = 30
+            }
+            Invoke-NativeProcess @vantageParameters | Out-Null
+            $removedAnything = $true
+        }
+    }
+
+    return $removedAnything
+}
+
 function Get-InstalledDcuVersion {
     <#
     .SYNOPSIS
@@ -1315,21 +1440,26 @@ try {
         ($biosPassword -ne $biosPasswordPlaceholder)
     )
 
+    # Detect the manufacturer first, so unsupported hardware gets no files and no scheduled task.
+    # Lenovo apps are removed every day, before the 30-day due check.
+    $vendor = Get-UpdateVendor
+    $lenovoRemoved = $false
+    if ($vendor -eq 'Lenovo') {
+        $lenovoRemoved = Remove-LenovoVantageApp
+    }
+
     if (-not (Test-UpdateDue -Force:$Force)) {
-        $script:skipLogCopy = $true
+        $script:skipLogCopy = -not $lenovoRemoved
         return
     }
 
     $runType = if ($script:isDeploymentRun) { 'deployment' } else { 'scheduled/saved copy' }
     Write-UpdateLog -Level 'INFO' -Message "UpdateFirmware started. Computer: $computerName. Run type: $runType"
+    Write-UpdateLog -Level 'INFO' -Message "Detected vendor: $vendor"
 
     if ($script:isDeploymentRun -and -not $script:passwordProvided) {
         throw 'Replace the BIOS password placeholder before deploying this script.'
     }
-
-    # Detect the manufacturer first, so unsupported hardware gets no files and no scheduled task.
-    $vendor = Get-UpdateVendor
-    Write-UpdateLog -Level 'INFO' -Message "Detected vendor: $vendor"
 
     Install-PermanentFile -Vendor $vendor
     Initialize-BiosPassword

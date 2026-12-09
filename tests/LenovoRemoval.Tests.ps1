@@ -1,0 +1,97 @@
+BeforeAll {
+    . (Join-Path -Path $PSScriptRoot -ChildPath 'TestHelper.ps1')
+    . (Get-UpdateFirmwareDefinition -ScriptPath $scriptUnderTestPath)
+}
+
+Describe 'Remove-LenovoVantageApp' {
+    BeforeEach {
+        $testRootPath = Join-Path -Path 'TestDrive:' -ChildPath ([guid]::NewGuid().ToString())
+        New-Item -ItemType 'Directory' -Path $testRootPath | Out-Null
+        $logPath = Join-Path -Path $testRootPath -ChildPath 'test.log'
+        $permanentFolderPath = Join-Path -Path $testRootPath -ChildPath 'permanent'
+        $sourceFolderPath = Join-Path -Path $testRootPath -ChildPath 'source'
+        $suHelperPath = Join-Path -Path $testRootPath -ChildPath 'suhelper.exe'
+        $script:fakeAppx = @()
+        $script:fakeProvisioned = @()
+        $script:fakeUninstall = @()
+        $script:fakeService = $null
+        Mock -CommandName 'Get-AppxPackage' -MockWith { $script:fakeAppx | Where-Object { $_.Name -eq $Name } }
+        Mock -CommandName 'Remove-AppxPackage' -MockWith { }
+        Mock -CommandName 'Get-AppxProvisionedPackage' -MockWith { $script:fakeProvisioned }
+        Mock -CommandName 'Remove-AppxProvisionedPackage' -MockWith { }
+        Mock -CommandName 'Get-ItemProperty' -MockWith { $script:fakeUninstall }
+        Mock -CommandName 'Get-Service' -MockWith { $script:fakeService }
+        Mock -CommandName 'Invoke-NativeProcess' -MockWith { 0 }
+    }
+
+    It 'returns $false and logs nothing when nothing Lenovo is installed' {
+        Remove-LenovoVantageApp | Should -BeFalse
+        Test-Path -LiteralPath $logPath | Should -BeFalse
+        Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 0 -Exactly
+    }
+
+    It 'removes Lenovo Vantage for all users and its provisioned package' {
+        $script:fakeAppx = @([PSCustomObject]@{
+                Name            = 'E046963F.LenovoCompanion'
+                PackageFullName = 'E046963F.LenovoCompanion_1.0_x64__abc'
+            })
+        $script:fakeProvisioned = @(
+            [PSCustomObject]@{ DisplayName = 'E046963F.LenovoCompanion'; PackageName = 'prov_1' }
+            [PSCustomObject]@{ DisplayName = 'Microsoft.Other'; PackageName = 'prov_2' }
+        )
+        Remove-LenovoVantageApp | Should -BeTrue
+        Should -Invoke -CommandName 'Remove-AppxPackage' -Times 1 -Exactly
+        Should -Invoke -CommandName 'Remove-AppxProvisionedPackage' -Times 1 -Exactly
+        Get-Content -LiteralPath $logPath | Should -Not -BeNullOrEmpty
+    }
+
+    It 'uninstalls Lenovo System Update silently' {
+        $script:fakeUninstall = @(
+            [PSCustomObject]@{
+                DisplayName     = 'Lenovo System Update'
+                UninstallString = '"C:\Program Files (x86)\Lenovo\System Update\unins000.exe" /SILENT'
+            }
+            [PSCustomObject]@{
+                DisplayName     = 'Lenovo Now'
+                UninstallString = 'MsiExec.exe /X{11111111-2222-3333-4444-555555555555}'
+            }
+        )
+        Remove-LenovoVantageApp | Should -BeTrue
+        Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 1 -Exactly -ParameterFilter {
+            $FilePath -like '*unins000.exe' -and
+            $ArgumentList -eq '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+        }
+        Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 1 -Exactly -ParameterFilter {
+            $FilePath -eq 'msiexec.exe' -and
+            $ArgumentList -eq '/x {11111111-2222-3333-4444-555555555555} /qn /norestart'
+        }
+    }
+
+    It 'runs Uninstall -Vantage from the source folder on a deployment run' {
+        $packagePath = Join-Path -Path $sourceFolderPath -ChildPath $lenovoPackageFolderName
+        New-Item -ItemType 'Directory' -Path $packagePath -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path -Path $packagePath -ChildPath $lenovoInstallerName) -Value 'x'
+        New-Item -ItemType 'Directory' -Path $permanentFolderPath | Out-Null
+        $script:fakeService = [PSCustomObject]@{ Name = 'VantageService' }
+        Remove-LenovoVantageApp | Should -BeTrue
+        Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 1 -Exactly -ParameterFilter {
+            $ArgumentList -eq 'Uninstall -Vantage' -and $FilePath -like "$sourceFolderPath*"
+        }
+    }
+
+    It 'does not run Uninstall -Vantage when only the ThinInstaller install is present' {
+        Set-Content -LiteralPath $suHelperPath -Value 'x'
+        $script:fakeService = [PSCustomObject]@{ Name = 'VantageService' }
+        Remove-LenovoVantageApp | Should -BeFalse
+        Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 0 -Exactly
+    }
+
+    It 'does not touch other Lenovo software' {
+        $script:fakeUninstall = @([PSCustomObject]@{
+                DisplayName     = 'Lenovo Hotkeys'
+                UninstallString = '"C:\Program Files\Lenovo\Hotkeys\unins000.exe"'
+            })
+        Remove-LenovoVantageApp | Should -BeFalse
+        Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 0 -Exactly
+    }
+}
