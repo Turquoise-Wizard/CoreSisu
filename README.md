@@ -6,31 +6,34 @@
 
 </div>
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-00ff9d.svg?style=for-the-badge)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-0078D6?style=for-the-badge&logo=windows)](#prerequisites)
 [![Vendors](https://img.shields.io/badge/Vendors-Dell%20%7C%20HP%20%7C%20Lenovo-ff4b4b?style=for-the-badge)](#supported-vendors)
 [![Shell](https://img.shields.io/badge/PowerShell-5.1%2B%20%2F%207-5391FE?style=for-the-badge&logo=powershell)](#usage)
+[![License: MIT](https://img.shields.io/badge/License-MIT-00ff9d.svg?style=for-the-badge)](LICENSE)
 
-[Features](#-features) • [Supported Vendors](#-supported-vendors) • [Quick Start](#-quick-start) • [CLI Flags](#-cli-flags) • [Safety Checks](#-safety-checks) 
+<p align="center">[Features](#-features) • [Supported Vendors](#-supported-vendors) • [Quick Start](#-quick-start) • [CLI Flags](#-cli-flags) • [Safety Checks](#-safety-checks)</p>
 
 </div>
 
 ---
 
+> [!WARNING]
 ## ⚡ Why CoreSisu?
 
 **CoreSisu** combines low-level hardware management with Finnish *sisu* (unyielding grit)—automatically detecting the host manufacturer via SMBIOS/WMI, bootstrapping the official vendor CLI engine silently, and pushing through critical BIOS, UEFI, Thunderbolt, firmware and driver updates in one resilient pass.
 
 Deploy from anywhere, kick back and watch the logs roll in...
 
+> [!TIP]
 ## 🚀 Features
 
-* **Auto-Vendor Detection:** Queries system BIOS/baseboard info to route execution to Dell, HP, or Lenovo pipelines automatically.
-* **Silent & Zero-Touch:** Built for RMM tools (Intune, SCCM, NinjaOne, Ansible) with full headless execution.
-* **Pre-Flight Safety Guards:** Automatically aborts if AC power is disconnected, battery is below 30%, or BitLocker suspension fails.
-* **BitLocker Aware:** Safely suspends BitLocker protection for 1 reboot cycle prior to flashing UEFI/BIOS, preventing recovery key lockouts.
-* **Structured Logging:** Outputs clean JSON and plain-text transcripts for easy auditing and compliance reporting.
+- [x]  **Auto-Vendor Detection:** Queries system BIOS/baseboard info to route execution to Dell, HP, or Lenovo pipelines automatically.
+- [x]  **Silent & Zero-Touch:** Built for RMM tools (Intune, SCCM, NinjaOne, Ansible) with full headless execution.
+- [x]  **Pre-Flight Safety Guards:** Automatically aborts if AC power is disconnected, battery is below 30%, or BitLocker suspension fails.
+- [x]  **BitLocker Aware:** Safely suspends BitLocker protection for 1 reboot cycle prior to flashing UEFI/BIOS, preventing recovery key lockouts.
+- [x]  **Structured Logging:** Outputs clean JSON and plain-text transcripts for easy auditing and compliance reporting.
 
+> [!NOTE]
 ## 🏭 Supported Vendors
 
 | Vendor | Underlying Engine | Supported Updates |
@@ -41,6 +44,7 @@ Deploy from anywhere, kick back and watch the logs roll in...
 
 > **Note:** On Linux systems, CoreSisu wraps `fwupd` (`fwupdmgr`) to pull verified LVFS capsules across all three vendors.
 
+> [!IMPORTANT]
 ## 🛠 Quick Start
 
 ### 1. Clone the repository
@@ -62,7 +66,7 @@ Apply all critical BIOS and firmware updates and defer reboot to the user:
 ```powershell
 .\Invoke-CoreSisu.ps1 -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass
 ```
-
+> [!CAUTION]
 ## 🎛 CLI Flags
 
 | Flag | Type | Default | Description |
