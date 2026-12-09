@@ -1,16 +1,11 @@
-KNOWN PROBLEMS - branch lenovo-support (as of 2026-12-09, after Task 5, commit ac2f3d8)
-=====================================================================================
+KNOWN PROBLEMS - branch lenovo-support (as of 2026-12-09, after the final review fix wave)
+========================================================================================
 
-None of these block the remaining tasks. Reviewers deferred them to the final whole-branch
-review, which decides which ones must be fixed before merge.
+The final whole-branch review is done. Section A and B must be resolved on a real Lenovo (plan Task 9)
+before main is deployed to Lenovo machines.
 
 A. NOT YET WORKING
 ------------------
-A1. The Lenovo branch is not wired into the main flow yet (plan Task 8). Today a Lenovo
-    machine is detected and its apps are removed, but no firmware updates are installed.
-    Do not deploy this branch to Lenovo machines yet.
-A2. Tasks 6 and 7 are not implemented: disabling Lenovo's own update tasks and file
-    logging (6), and running SU Helper and evaluating the results (7).
 A3. Nothing has been tested on a real Lenovo. Everything Lenovo-specific is built from
     documentation and the Enterprise Package files.
 
@@ -28,12 +23,19 @@ B4. Does "Uninstall -Vantage" leave the hardware utilities alone (hotkeys, Lenov
 B5. Does Remove-AppxPackage -AllUsers work when run as SYSTEM on our Windows builds?
 B6. Does SU Helper return before its installs finish? What are the real WMI class,
     property and Status names? Are the two Lenovo scheduled task names correct?
+B8. M3: does a Vantage self-update re-enable Lenovo's own scheduled tasks?
+B9. I5: does Lenovo_Updates.InstallDate change on every attempt? If so, compare it in the
+    history diff, so a repeated failure is told apart from a new one.
+B10. Does -reboottype also filter -scanonly?
+B11. I1: does the BitLocker resume path work (busy, error or failed BIOS after a suspend)?
+B12. Is -scanonly accepted at all? If it exits 1, every Lenovo run fails while
+     $lenovoSuspendBitLockerForBios is $true.
 B7. A BIOS update with BitLocker on: is BitLocker suspended, and is it back on after a
     manual restart, without a recovery-key prompt?
 
 C. DEFERRED MINOR FINDINGS (code and tests)
 -------------------------------------------
-C1.  A deployment run that still has the placeholder password removes Lenovo apps BEFORE
+C1. [FIXED]  A deployment run that still has the placeholder password removes Lenovo apps BEFORE
      the password check throws. Move the password check above vendor detection.
 C2.  On due days, the Lenovo removal log lines come before the "UpdateFirmware started"
      header. On not-due days, the copied log has no run header at all.
@@ -41,18 +43,18 @@ C3.  If the package folder is missing, or VantageService survives "Uninstall -Va
      a WARNING is written to the local log every day, including not-due days.
 C4.  "Uninstall -Vantage" accepts only exit code 0. A restart-style code is only logged as
      a WARNING and does not set $script:vendorRestartRequired.
-C5.  A local $suHelperPath in Install-PermanentFile (the SuHelperSetup.exe path) shadows
+C5. [FIXED]  A local $suHelperPath in Install-PermanentFile (the SuHelperSetup.exe path) shadows
      the script setting with the same name. Rename it to $suHelperSetupPath.
-C6.  Install-LenovoThinInstaller logs nothing if VantageService is still missing after the
+C6. [FIXED]  Install-LenovoThinInstaller logs nothing if VantageService is still missing after the
      install. Add a WARNING.
 C7.  Wait-Process -Timeout applies per process, so with several InstallerHelper processes
      the wait can exceed 30 minutes. In practice there is one, so the impact is negligible.
-C8.  Style: the blank-line spacing before Register-RecurringTask and after
+C8. [FIXED]  Style: the blank-line spacing before Register-RecurringTask and after
      Resolve-LenovoPackagePath is not two blank lines.
-C9.  tests\Vendor.Tests.ps1 lines 15 and 18 are 121 characters (limit 115), and there is a
+C9. [FIXED]  tests\Vendor.Tests.ps1 lines 15 and 18 are 121 characters (limit 115), and there is a
      duplicate $logPath assignment (the first one is dead).
 C10. tests\Deployment.Tests.ps1 uses generic names ($root, $folder).
-C11. tests\LenovoInstall.Tests.ps1 has an unused $script:installed = $false.
+C11. [FIXED] tests\LenovoInstall.Tests.ps1 has an unused $script:installed = $false.
 C12. The test runner (tests\Invoke-Test.ps1) does not fail when the PSScriptAnalyzer test
      is skipped, and the "loads without running main" test only checks the log length.
 C13. Missing tests:

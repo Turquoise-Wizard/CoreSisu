@@ -40,7 +40,7 @@ There are two run modes. `$script:isDeploymentRun` is true unless `$PSCommandPat
 
 1. **Deployment run** (started from anywhere else). This run requires the real password in `$biosPassword`. It then:
    - creates `C:\ProgramData\Manufacturer-Updates` and limits it to SYSTEM and Administrators. `icacls` uses SIDs so this works on localized Windows.
-   - writes a copy of the script without the password to `UpdateFirmware.ps1` in that folder, and copies only this machine's vendor installer there.
+   - writes a copy of the script without the password to `UpdateFirmware.ps1` in that folder, and copies only this machine's vendor installer there (for Lenovo it copies the `LenovoCommercialVantage\` folder).
    - stores the BIOS password in `bios.dat`, encrypted with DPAPI LocalMachine scope.
    - registers the task `ManufacturerFirmwareUpdates-30Day` (daily at 12:00 with up to 2 h random delay, SYSTEM, 4 h limit). It removes the older `-Weekly` task if present.
    - applies updates right away.
@@ -48,7 +48,8 @@ There are two run modes. `$script:isDeploymentRun` is true unless `$PSCommandPat
 
 The main flow at the bottom of the script:
 
-- detect the manufacturer (`Get-UpdateVendor`): `*Dell*` means Dell; `HP*` or `*Hewlett*` means HP; `*Lenovo*` means Lenovo; anything else throws.
+- on a deployment run without a real password, throw before anything else happens (a deployment run is always due, so this check comes first for every vendor).
+- detect the manufacturer (`Get-UpdateVendor`): `*Dell*` means Dell; `HP*` or `*Hewlett*` means HP; `*Lenovo*` means Lenovo, but only when the model is a ThinkPad, ThinkCentre or ThinkStation (any other Lenovo is rejected as unsupported); anything else throws.
 - on Lenovo, run `Remove-LenovoVantageApp` every day, before the due check (see the Lenovo branch). If it removed anything, the logs are still copied to the share.
 - run `Install-PermanentFile`, then `Initialize-BiosPassword`, then `Register-RecurringTask`.
 - run the power gate `Test-BiosUpdatePower`: AC power plus at least 50% battery. A desktop without a battery passes. A portable chassis whose battery cannot be read is deferred.
@@ -77,9 +78,10 @@ The main flow at the bottom of the script:
 - runs `Remove-LenovoVantageApp` every day, before `Test-UpdateDue`. It removes the other Lenovo apps (the Vantage and Companion Appx packages, Lenovo System Update, Lenovo Now, Lenovo Service Bridge).
 - `Install-LenovoThinInstaller` installs Lenovo Commercial Vantage in ThinInstaller mode from the `LenovoCommercialVantage\` folder (`Install -ThinInstaller`), which provides SU Helper. It does nothing if SU Helper and the Vantage service are already there. An install failure is not caught, so it ends the run with exit code 1.
 - `Set-LenovoVantageConfiguration` disables Lenovo's own scheduled update tasks under `\Lenovo\ImController\Plugins\` and turns on Vantage file logging. It is best effort: a failure is logged as a WARNING and the run goes on.
-- `Invoke-LenovoUpdate` runs SU Helper with `-autoupdate -reboottype 0,3,5 -noreboot`. Packages that need a restart are installed, but the restart is never done. If `$lenovoSuspendBitLockerForBios` is true, BitLocker is suspended for one restart before a pending BIOS package is installed. If it is false, BIOS packages are left out.
+- `Invoke-LenovoUpdate` runs SU Helper with `-autoupdate -reboottype 0,3,5 -noreboot`. Packages that need a restart are installed, but the restart is never done. If `$lenovoSuspendBitLockerForBios` is true, a `-scanonly` run first finds out whether a BIOS package is pending, and BitLocker is then suspended for one restart (`Suspend-BitLocker -RebootCount 1`) before the install. If this run suspended BitLocker but no BIOS package ended up installed or waiting for a restart (SU Helper busy, an error, a failed or unchanged BIOS row), the `finally` block calls `Resume-BitLocker` so the drive is not left unprotected. If a BIOS package was staged, BitLocker stays suspended and resumes itself after the restart. If it is false, BIOS packages are left out. Lenovo's own logs are copied in every case.
 - exit codes handled: `0` is accepted; `2` means SU Helper is busy, so the run is deferred (`$lenovoBusyExitCode`); `1` and `3` throw.
 - the result is judged from the `root\Lenovo` WMI update history (`Get-LenovoUpdateHistory`), read before and after the run. A restart status sets `$script:vendorRestartRequired`. A failed row makes the function throw `Lenovo update failed for: ...`. The main block catches that only to run `Test-PendingRestart` (so the restart marker is still written for packages that succeeded), then rethrows.
+- **Not yet verified on real hardware (plan Task 9).** The main branch must not be deployed to Lenovo machines until that check is done.
 - BIOS password: Lenovo's tools take no BIOS password. At default BIOS settings none is needed. The script still requires and stores the password for every vendor, but Lenovo never receives it.
 
 ## Conventions
@@ -91,7 +93,7 @@ The main flow at the bottom of the script:
 - A deferral ("try again tomorrow") sets `$script:retryNeeded = $true`. It does not throw. A restart need sets `$script:vendorRestartRequired`.
 - Installers must pass an Authenticode check (`Test-InstallerSignature`: signer must match `Dell`, or `HP Inc|Hewlett-Packard`; the Lenovo installer and SU Helper setup must match `Lenovo`) while `$enforceInstallerSignature` is true.
 - `$networkLogFolderPath` is an internal UNC path for one organization. If the share is unreachable, the script logs a warning and continues.
-- To update a vendor tool version, change `$dellInstallerName`/`$hpInstallerName` (Lenovo: replace the `LenovoCommercialVantage\` folder contents) (and `$dcuMinimumVersion` if needed) and replace the installer file in the repo.
+- To update a vendor tool version, change `$dellInstallerName`/`$hpInstallerName` and `$dcuMinimumVersion` if needed, and replace the installer file in the repo. For Lenovo, replace the contents of the `LenovoCommercialVantage\` folder.
 - Build native command lines with single-quoted `-f` format strings, for example `'/scan -outputLog="{0}"' -f $logPath`. Don't use backtick-escaped quotes.
 
 ## Exceptions to the style guide below
@@ -101,8 +103,8 @@ The script follows the PowerShell style guide below, which applies in full, exce
 - **Output:** use `Write-UpdateLog` instead of `Write-Verbose`/`Write-Warning`/`Write-Output`. The script runs as a SYSTEM task with no console, and the log file is what gets copied to the share.
 - **Credentials:** the BIOS password is a plain `[string]` and not a `[PSCredential]`. It is hardcoded once for deployment, stored DPAPI-encrypted, and passed to vendor tools that only accept plain text.
 - **Helpers read script-scope settings** (`$logPath`, `$permanentFolderPath` and the like) directly, because they are a single script's constants. Pass in values that vary per call, such as `-Force`, as parameters.
-- **`SupportsShouldProcess`:** the functions that change state (`Set-LockedFolderAcl`, `Remove-DellPasswordCache`, `Initialize-BiosPassword`, `Install-PermanentFile`, `Register-RecurringTask`) support it, but the script itself does not take `-WhatIf`.
-- **Checks before finishing a change:** all lines must be at most 115 characters, `Invoke-ScriptAnalyzer` must report no findings, and the script must parse in Windows PowerShell 5.1, and `tests\Invoke-Test.ps1` must pass.
+- **`SupportsShouldProcess`:** the functions that change state (`Set-LockedFolderAcl`, `Remove-DellPasswordCache`, `Initialize-BiosPassword`, `Install-PermanentFile`, `Register-RecurringTask`, `Remove-LenovoVantageApp`, `Install-LenovoThinInstaller`, `Set-LenovoVantageConfiguration`, `Invoke-LenovoUpdate`, `Copy-LenovoLog`) support it, but the script itself does not take `-WhatIf`.
+- **Checks before finishing a change:** all lines must be at most 115 characters, `Invoke-ScriptAnalyzer` must report no findings, the script must parse in Windows PowerShell 5.1, and `tests\Invoke-Test.ps1` must pass.
 
 ---
 applyTo: '**/*.ps1,**/*.psm1,**/*.psd1'

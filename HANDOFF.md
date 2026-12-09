@@ -1,6 +1,6 @@
 # Handoff: Lenovo support for UpdateFirmware-Claude.ps1
 
-Date: 2026-12-09. Branch: `lenovo-support`. HEAD: `ac2f3d8`. The working tree is clean, except for this file, `TODO.md` and `PROBLEMS.txt`, which are not committed yet.
+Date: 2026-12-09. Branch: `lenovo-support`. HEAD: see `git log` (script fixes at `1ff0e4e`, notes after it). The working tree is clean.
 
 ## What is being built
 
@@ -41,21 +41,18 @@ The work runs under the superpowers **subagent-driven-development** skill. For e
 | 3 Deploy the package folder (`Resolve-LenovoPackagePath`) | done | `988ce7b..ee83d60` |
 | 4 Daily removal (`Remove-LenovoVantageApp`) | done, 1 fix round (removal no longer blocks updates) | `ee83d60..4d769cf` |
 | 5 `Install-LenovoThinInstaller` | done | `4d769cf..ac2f3d8` |
-| 6 `Set-LenovoVantageConfiguration` | **next**, base `ac2f3d8` | |
-| 7 `Get-LenovoUpdateHistory` and `Invoke-LenovoUpdate` | todo | |
-| 8 Wire the main flow, update CLAUDE.md, Main.Tests | todo | |
-| 9 On-device acceptance | manual, for the owner (no Lenovo available) | |
+| 6 `Set-LenovoVantageConfiguration` | done | |
+| 7 `Get-LenovoUpdateHistory` and `Invoke-LenovoUpdate` | done | |
+| 8 Wire the main flow, update CLAUDE.md, Main.Tests | done | |
+| Final whole-branch review and fix wave | done | up to `1ff0e4e` |
+| 9 On-device acceptance | pending, manual, for the owner (no Lenovo available) | |
 
-After Task 8:
-1. Run the final whole-branch review on the most capable model. It must triage the deferred minors in `PROBLEMS.txt` section C.
-2. Use `superpowers:finishing-a-development-branch`.
+Remaining: Task 9 (owner, on a real ThinkPad), then `superpowers:finishing-a-development-branch`. Ask the owner before any merge or push.
 
 ## How to resume
 
 1. Read the ledger: `.superpowers/sdd/2026-12-09-lenovo-support/progress.md`. It is git-ignored and holds the rulings and every deferred finding. Briefs, reports and review diffs are in the same folder.
-2. Invoke `superpowers:subagent-driven-development`. A ledger already exists, so follow the skill's `references/resuming.md`.
-3. Extract the Task 6 brief. Run `bash <skill-dir>/scripts/task-brief docs/superpowers/plans/2026-12-09-lenovo-support.md 6`. The skill directory is under `C:/Users/W/.claude/plugins/synced/.../skills/subagent-driven-development/`.
-4. Tests (Windows PowerShell 5.1, Pester 5.7.1, PSScriptAnalyzer 1.24.0): `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\Invoke-Test.ps1`. 41 of 41 currently pass.
+2. Tests (Windows PowerShell 5.1, Pester 5.7.1, PSScriptAnalyzer 1.24.0): `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\Invoke-Test.ps1`. 94 of 94 currently pass.
 
 ### Rulings in force (from the ledger)
 
