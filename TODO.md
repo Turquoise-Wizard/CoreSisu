@@ -18,8 +18,10 @@ The plan is `docs/superpowers/plans/2026-12-09-lenovo-support.md`. Tasks 1-8 and
 
 ## Other
 
-- [x] **Change the update interval from 30 days to 14 days.** Done: the task is now `ManufacturerFirmwareUpdates`; no `-30Day` cleanup is needed because that task was never deployed. Set `$updateIntervalDays = 14` in `UpdateFirmware-Claude.ps1`. Also update:
-  - the help text and comments that say "30 days".
-  - CLAUDE.md, which describes the 30-day check.
-  - the scheduled task name `ManufacturerFirmwareUpdates-30Day`. If it is renamed, add the old name to the cleanup the way `$previousTaskName` handles the old weekly task, so machines don't end up with two tasks.
-- [ ] Decide what to do about `BPW.bin`. It is committed to the repo, nothing uses it, and it is probably an HP BIOS password file. Consider removing it from the repo and its history.
+- [x] **Change the update interval from 30 days to 14 days.** `$updateIntervalDays = 14` in `UpdateFirmware.ps1`.
+  - [x] The help text and comments say 14 days. Nothing says "30 days" any more.
+  - [x] CLAUDE.md describes the 14-day check.
+  - [x] The scheduled task is now `ManufacturerFirmwareUpdates`. The `-30Day` name was never deployed, so it needs no cleanup. Only the old `-Weekly` task is removed (`$previousTaskName`).
+- [x] **Switch Lenovo to Commercial Vantage Lite + SU Helper** (`Install -Lite -SuHelper`). This is on branch `lenovo-vantage-lite`. The new items to check on a ThinkPad are B13-B15 in `PROBLEMS.txt`.
+- [x] **Remove `BPW.bin`.** The owner deleted it from the working tree.
+  - [ ] Optional: the file is still in git history (and on GitHub). Removing it from history needs a history rewrite and a force push. Ask the owner first.

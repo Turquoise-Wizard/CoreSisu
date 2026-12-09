@@ -22,7 +22,7 @@ The BIOS password is shared with Dell and HP. Lenovo's tools can't take one, and
 - **Never read or use `CommercialVantage.admx`/`.adml`, and never write under `HKLM:\SOFTWARE\Policies\`.** No group policies, not even as a fallback. The owner was emphatic about this. It is also stored in memory (`no-group-policies.md`).
 - Only Commercial Vantage is used. All other Lenovo apps are removed, because users don't use them.
 - Only business models are supported. The removal step may run every day. Lenovo is not managed through Group Policy or Intune.
-- `BPW.bin` is sensitive. Never print its contents.
+- `BPW.bin` is deleted, but it is still in git history. It is sensitive: never print its contents.
 - Don't push, merge or open a PR without asking. `origin/lenovo-support` exists, and local is ahead of it.
 - Every commit message ends with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - The owner works in the VS Code extension. `/plugin` commands don't work there, so they must run in the terminal CLI.

@@ -9,7 +9,6 @@ A single PowerShell script, `UpdateFirmware.ps1`. It installs the vendor update 
 Other files in the repo:
 - `Dell_Command_Update_5.7.2.EXE`: the Dell Command | Update installer (about 100 MB). The script refers to it by name in `$dellInstallerName`.
 - `HP_Image-Assistant_5.3.4.exe`: the HP Image Assistant installer (`$hpInstallerName`).
-- `BPW.bin`: no code refers to it. It is probably an HP BIOS password file left from an older approach. Treat it as sensitive and do not print its contents.
 - `LenovoCommercialVantage\`: the Lenovo Commercial Vantage Enterprise package. The script refers to the folder by name in `$lenovoPackageFolderName`. It contains:
   - `VantageInstaller.exe` (`$lenovoInstallerName`)
   - `SystemUpdate\SuHelperSetup.exe`

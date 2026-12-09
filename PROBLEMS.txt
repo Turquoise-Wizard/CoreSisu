@@ -79,6 +79,5 @@ C13. Missing tests:
 
 D. OTHER
 --------
-D1. BPW.bin (probably an HP BIOS password file) is committed to the repo and no code
-    uses it. Treat it as sensitive.
-D2. The 30-day update interval should become 14 days (see TODO.md).
+D1. [FIXED] BPW.bin was deleted from the repo. It is still in git history; see TODO.md.
+D2. [FIXED] The update interval is 14 days ($updateIntervalDays = 14).
