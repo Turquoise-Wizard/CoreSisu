@@ -222,23 +222,50 @@ Describe 'Invoke-LenovoUpdate' {
             Should -Invoke -CommandName 'Resume-BitLocker' -Times 0 -Exactly
         }
 
-        It 'resumes BitLocker and still throws the original error when the update throws' {
-            Mock -CommandName 'Invoke-NativeProcess' -MockWith {
-                if ($ArgumentList -match 'scanonly') { return 0 }
-                throw 'SU Helper exited with code 3'
-            }
-            { Invoke-LenovoUpdate } | Should -Throw -ExpectedMessage '*SU Helper exited with code 3*'
+        It 'resumes BitLocker and still throws when SU Helper rejects its parameters' {
+            $script:updateExitCode = 1
+            { Invoke-LenovoUpdate } | Should -Throw -ExpectedMessage '*parameter error*'
             Should -Invoke -CommandName 'Resume-BitLocker' -Times 1 -Exactly
         }
 
         It 'logs a warning and keeps the original error when Resume-BitLocker fails' {
+            $script:updateExitCode = 1
+            Mock -CommandName 'Resume-BitLocker' -MockWith { throw 'resume failed' }
+            { Invoke-LenovoUpdate } | Should -Throw -ExpectedMessage '*parameter error*'
+            Get-Content -LiteralPath $logPath -Raw | Should -Match 'WARNING.*resume failed'
+        }
+
+        It 'stays suspended and still throws when the update outcome is unknown' {
             Mock -CommandName 'Invoke-NativeProcess' -MockWith {
                 if ($ArgumentList -match 'scanonly') { return 0 }
                 throw 'SU Helper exited with code 3'
             }
-            Mock -CommandName 'Resume-BitLocker' -MockWith { throw 'resume failed' }
             { Invoke-LenovoUpdate } | Should -Throw -ExpectedMessage '*SU Helper exited with code 3*'
-            Get-Content -LiteralPath $logPath -Raw | Should -Match 'WARNING.*resume failed'
+            Should -Invoke -CommandName 'Resume-BitLocker' -Times 0 -Exactly
+            Get-Content -LiteralPath $logPath -Raw | Should -Match 'WARNING.*BitLocker stays suspended'
+        }
+
+        It 'stays suspended when the history cannot be read after the update' {
+            Mock -CommandName 'Get-CimInstance' -MockWith {
+                $script:historyCalls++
+                if ($script:historyCalls -ge 3) { throw 'WMI read failed' }
+                if ($script:historyCalls -eq 2) { return $script:historyScan }
+                return $script:historyBefore
+            }
+            { Invoke-LenovoUpdate } | Should -Throw -ExpectedMessage '*WMI read failed*'
+            Should -Invoke -CommandName 'Resume-BitLocker' -Times 0 -Exactly
+        }
+
+        It 'stays suspended when the BIOS row is missing after the update' {
+            $script:historyAfter = @()
+            Invoke-LenovoUpdate
+            Should -Invoke -CommandName 'Resume-BitLocker' -Times 0 -Exactly
+        }
+
+        It 'stays suspended when the BIOS row changes to an unrecognized status' {
+            $script:historyAfter = @(New-FakeUpdateRow -PackageID 'bios' -Status 'Downloading' -Title 'BIOS 1.2')
+            Invoke-LenovoUpdate
+            Should -Invoke -CommandName 'Resume-BitLocker' -Times 0 -Exactly
         }
 
         It 'never resumes BitLocker when it was not suspended' {

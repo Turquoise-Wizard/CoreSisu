@@ -27,7 +27,8 @@ B8. M3: does a Vantage self-update re-enable Lenovo's own scheduled tasks?
 B9. I5: does Lenovo_Updates.InstallDate change on every attempt? If so, compare it in the
     history diff, so a repeated failure is told apart from a new one.
 B10. Does -reboottype also filter -scanonly?
-B11. I1: does the BitLocker resume path work (busy, error or failed BIOS after a suspend)?
+B11. I1: does the BitLocker resume path work (busy, exit 1 or failed BIOS after a suspend), and does
+     BitLocker stay suspended after exit 3, a timeout or an unknown status, then resume after a restart?
 B12. Is -scanonly accepted at all? If it exits 1, every Lenovo run fails while
      $lenovoSuspendBitLockerForBios is $true.
 B7. A BIOS update with BitLocker on: is BitLocker suspended, and is it back on after a

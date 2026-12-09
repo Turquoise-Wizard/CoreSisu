@@ -94,6 +94,8 @@ $lenovoRebootTypes = '0,3,5'
 $lenovoNonBiosPackageTypes = '0,1,2,4'
 # SU Helper exit code for "another update is running": retry later.
 $lenovoBusyExitCode = 2
+# SU Helper exit code for a parameter error: nothing was installed, so the run fails.
+$lenovoParameterErrorExitCode = 1
 $lenovoUpdateClassNames = @('Lenovo_Updates', 'LenovoUpdates')
 $lenovoLogSourcePath = Join-Path -Path $env:ProgramData -ChildPath 'Lenovo\Vantage\Logs'
 $lenovoFailedStatusPattern = 'Fail'
@@ -1711,10 +1713,12 @@ function Invoke-LenovoUpdate {
     Takes a history snapshot, optionally suspends BitLocker for one restart when a BIOS package is pending,
     runs SU Helper with -noreboot and compares the history afterwards. Sets $script:retryNeeded when SU
     Helper is busy and $script:vendorRestartRequired when a package needs a restart. Throws when a package
-    failed. When this run suspended BitLocker but no BIOS package ended up installed or waiting for a
-    restart (SU Helper busy, an error, a failed or unchanged BIOS row), BitLocker is resumed again so it
-    is not left unprotected. Lenovo's own logs are copied in every case. The caller checks
-    Test-BiosUpdatePower first.
+    failed. When this run suspended BitLocker, it is resumed only when the outcome shows that no BIOS
+    update was staged: the update was declined, SU Helper was busy or reported a parameter error, or the
+    history after the update still lists every pending BIOS row unchanged or failed. Any other outcome
+    (an unexpected exit code, a timeout, an unreadable history, a missing row or an unrecognized status)
+    leaves BitLocker suspended until the next restart, which is safer than flashing a staged BIOS with
+    BitLocker on. Lenovo's own logs are copied in every case. The caller checks Test-BiosUpdatePower first.
 
     .EXAMPLE
     Invoke-LenovoUpdate
@@ -1726,6 +1730,11 @@ function Invoke-LenovoUpdate {
     $baseline = @(Get-LenovoUpdateHistory)
     $busyMessage = 'SU Helper is busy; the Lenovo update is retried later'
     $suspendedByThisRun = $false
+    # Set only when the outcome is known and no BIOS update can have been staged. Any other outcome
+    # (an unexpected exit code, a timeout, an unreadable history) leaves BitLocker suspended, because
+    # -RebootCount 1 resumes it after the next restart, and a staged BIOS flash needs it suspended.
+    $noBiosStaged = $false
+    $biosPending = @()
     $changedRows = [System.Collections.Generic.List[object]]::new()
 
     try {
@@ -1788,24 +1797,32 @@ function Invoke-LenovoUpdate {
             FilePath         = $suHelperPath
             ArgumentList     = $updateArguments
             Description      = 'Lenovo SU Helper update'
-            AllowedExitCodes = 0, $lenovoBusyExitCode
+            AllowedExitCodes = 0, $lenovoBusyExitCode, $lenovoParameterErrorExitCode
             TimeoutMinutes   = 120
         }
         if (-not $PSCmdlet.ShouldProcess($suHelperPath, 'Apply Lenovo updates with SU Helper')) {
+            $noBiosStaged = $true
             return
         }
-        if ((Invoke-NativeProcess @updateParameters) -eq $lenovoBusyExitCode) {
+        $updateExitCode = Invoke-NativeProcess @updateParameters
+        if ($updateExitCode -eq $lenovoBusyExitCode) {
+            $noBiosStaged = $true
             Write-UpdateLog -Level 'WARNING' -Message $busyMessage
             $script:retryNeeded = $true
             return
+        }
+        if ($updateExitCode -eq $lenovoParameterErrorExitCode) {
+            $noBiosStaged = $true
+            throw "Lenovo SU Helper reported a parameter error (exit code $updateExitCode)"
         }
 
         $baselineStatus = @{}
         foreach ($row in $baseline) {
             $baselineStatus[[string]$row.PackageID] = [string]$row.Status
         }
+        $afterRows = @(Get-LenovoUpdateHistory)
         $unchangedRows = [System.Collections.Generic.List[object]]::new()
-        foreach ($row in @(Get-LenovoUpdateHistory)) {
+        foreach ($row in $afterRows) {
             $packageId = [string]$row.PackageID
             if ($baselineStatus.ContainsKey($packageId) -and
                 $baselineStatus[$packageId] -eq [string]$row.Status) {
@@ -1815,6 +1832,18 @@ function Invoke-LenovoUpdate {
                 $changedRows.Add($row)
             }
         }
+
+        # No BIOS update was staged only if every pending BIOS row is still in the history and every BIOS
+        # row that changed now reports a failure. A missing row or an unrecognized status is unknown.
+        $afterIds = @($afterRows | ForEach-Object { [string]$_.PackageID })
+        $missingBiosRows = @($biosPending | Where-Object { [string]$_.PackageID -notin $afterIds })
+        $unsettledBiosRows = @(
+            $changedRows | Where-Object {
+                $_.Title -match $lenovoBiosTitlePattern -and
+                [string]$_.Status -notmatch $lenovoFailedStatusPattern
+            }
+        )
+        $noBiosStaged = ($missingBiosRows.Count -eq 0 -and $unsettledBiosRows.Count -eq 0)
 
         foreach ($row in $changedRows) {
             $rowLevel = 'INFO'
@@ -1851,31 +1880,27 @@ function Invoke-LenovoUpdate {
         }
     }
     finally {
-        Copy-LenovoLog
-        if ($suspendedByThisRun) {
-            $biosStaged = @(
-                $changedRows | Where-Object {
-                    $_.Title -match $lenovoBiosTitlePattern -and
-                    ([string]$_.Status -match $lenovoInstalledStatusPattern -or
-                    [string]$_.Status -match $lenovoRestartStatusPattern)
-                }
+        if ($suspendedByThisRun -and -not $noBiosStaged) {
+            Write-UpdateLog -Level 'WARNING' -Message (
+                "BitLocker stays suspended on $($env:SystemDrive) until the next restart, because a BIOS " +
+                'update may have been staged'
             )
-            if ($biosStaged.Count -eq 0 -and
-                $PSCmdlet.ShouldProcess($env:SystemDrive, 'Resume BitLocker')) {
-                try {
-                    Resume-BitLocker -MountPoint $env:SystemDrive -ErrorAction 'Stop' | Out-Null
-                    Write-UpdateLog -Level 'INFO' -Message (
-                        "BitLocker on $($env:SystemDrive) was resumed because no BIOS update was staged"
-                    )
-                }
-                catch {
-                    $errorRecord = $_
-                    Write-UpdateLog -Level 'WARNING' -Message (
-                        "BitLocker could not be resumed: $($errorRecord.Exception.Message)"
-                    )
-                }
+        }
+        elseif ($suspendedByThisRun -and $PSCmdlet.ShouldProcess($env:SystemDrive, 'Resume BitLocker')) {
+            try {
+                Resume-BitLocker -MountPoint $env:SystemDrive -ErrorAction 'Stop' | Out-Null
+                Write-UpdateLog -Level 'INFO' -Message (
+                    "BitLocker on $($env:SystemDrive) was resumed because no BIOS update was staged"
+                )
+            }
+            catch {
+                $errorRecord = $_
+                Write-UpdateLog -Level 'WARNING' -Message (
+                    "BitLocker could not be resumed: $($errorRecord.Exception.Message)"
+                )
             }
         }
+        Copy-LenovoLog
     }
 }
 
