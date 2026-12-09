@@ -1254,7 +1254,9 @@ function Remove-LenovoVantageApp {
     Removes the installed and provisioned Appx packages, the Lenovo System Update, Lenovo Now and Lenovo
     Service Bridge desktop programs, and runs the Commercial Vantage 'Uninstall -Vantage' when the
     headless Vantage service is present without SU Helper or an Appx package was just removed.
-    Logs only what it removes; a computer with nothing to remove produces no log lines.
+    Logs only what it tries to remove; a computer with nothing to remove produces no log lines.
+    A failed removal is logged as a WARNING and never stops the run, so cleanup cannot block updates.
+    Returns $true when any removal was attempted.
 
     .EXAMPLE
     Remove-LenovoVantageApp
@@ -1273,10 +1275,18 @@ function Remove-LenovoVantageApp {
         $packages = @(Get-AppxPackage -AllUsers -Name $appxName -ErrorAction 'SilentlyContinue')
         foreach ($package in $packages) {
             if ($PSCmdlet.ShouldProcess($package.PackageFullName, 'Remove Appx package')) {
-                Write-UpdateLog -Level 'INFO' -Message "Removing Appx package: $($package.PackageFullName)"
-                Remove-AppxPackage -Package $package.PackageFullName -AllUsers -ErrorAction 'Stop'
                 $removedAnything = $true
-                $removedAppx = $true
+                Write-UpdateLog -Level 'INFO' -Message "Removing Appx package: $($package.PackageFullName)"
+                try {
+                    Remove-AppxPackage -Package $package.PackageFullName -AllUsers -ErrorAction 'Stop'
+                    $removedAppx = $true
+                }
+                catch {
+                    $errorRecord = $_
+                    Write-UpdateLog -Level 'WARNING' -Message (
+                        "Could not remove $($package.PackageFullName): $($errorRecord.Exception.Message)"
+                    )
+                }
             }
         }
     }
@@ -1287,11 +1297,24 @@ function Remove-LenovoVantageApp {
     )
     foreach ($provisionedPackage in $provisionedPackages) {
         if ($PSCmdlet.ShouldProcess($provisionedPackage.PackageName, 'Remove provisioned Appx package')) {
+            $removedAnything = $true
             Write-UpdateLog -Level 'INFO' -Message (
                 "Removing provisioned Appx package: $($provisionedPackage.PackageName)"
             )
-            Remove-AppxProvisionedPackage -Online -PackageName $provisionedPackage.PackageName -ErrorAction 'Stop'
-            $removedAnything = $true
+            try {
+                $removeProvisionedParameters = @{
+                    Online      = $true
+                    PackageName = $provisionedPackage.PackageName
+                    ErrorAction = 'Stop'
+                }
+                Remove-AppxProvisionedPackage @removeProvisionedParameters
+            }
+            catch {
+                $errorRecord = $_
+                Write-UpdateLog -Level 'WARNING' -Message (
+                    "Could not remove $($provisionedPackage.PackageName): $($errorRecord.Exception.Message)"
+                )
+            }
         }
     }
 
@@ -1303,31 +1326,61 @@ function Remove-LenovoVantageApp {
         Get-ItemProperty -Path $uninstallKeyPaths -ErrorAction 'SilentlyContinue' |
             Where-Object { $_.DisplayName -and $_.UninstallString }
     )
+    $handledKeys = @{}
     foreach ($toolName in $lenovoUpdateToolNames) {
         foreach ($program in ($installedPrograms | Where-Object { $_.DisplayName -like "$toolName*" })) {
             $uninstallString = [string]$program.UninstallString
+            $isMsi = $false
             if ($uninstallString -match '^\s*"?msiexec(\.exe)?"?\s+.*?(?<code>\{[0-9A-Fa-f-]+\})') {
+                $isMsi = $true
                 $filePath = 'msiexec.exe'
                 $argumentList = "/x $($Matches['code']) /qn /norestart"
-            }
-            elseif ($uninstallString -match '^\s*"(?<exe>[^"]+)"') {
-                $filePath = $Matches['exe']
-                $argumentList = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+                $allowedExitCodes = @(0, 1605, 1641, 3010)
+                $dedupeKey = $Matches['code'].ToUpperInvariant()
             }
             else {
-                $filePath = ($uninstallString.Trim() -split '\s+/', 2)[0]
-                $argumentList = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
-            }
-            if ($PSCmdlet.ShouldProcess($program.DisplayName, 'Uninstall program')) {
-                Write-UpdateLog -Level 'INFO' -Message "Uninstalling $($program.DisplayName)"
-                $uninstallParameters = @{
-                    FilePath       = $filePath
-                    ArgumentList   = $argumentList
-                    Description    = "Uninstall $($program.DisplayName)"
-                    TimeoutMinutes = 30
+                if ($uninstallString -match '^\s*"(?<exe>[^"]+)"') {
+                    $filePath = $Matches['exe']
                 }
-                Invoke-NativeProcess @uninstallParameters | Out-Null
+                else {
+                    $filePath = ($uninstallString.Trim() -split '\s+/', 2)[0]
+                }
+                $argumentList = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+                $allowedExitCodes = @(0)
+                $dedupeKey = [string]$program.DisplayName
+            }
+            if ($handledKeys.ContainsKey($dedupeKey)) {
+                continue
+            }
+            $handledKeys[$dedupeKey] = $true
+            if ($PSCmdlet.ShouldProcess($program.DisplayName, 'Uninstall program')) {
                 $removedAnything = $true
+                Write-UpdateLog -Level 'INFO' -Message "Uninstalling $($program.DisplayName)"
+                try {
+                    $uninstallParameters = @{
+                        FilePath         = $filePath
+                        ArgumentList     = $argumentList
+                        Description      = "Uninstall $($program.DisplayName)"
+                        AllowedExitCodes = $allowedExitCodes
+                        TimeoutMinutes   = 30
+                    }
+                    $exitCode = Invoke-NativeProcess @uninstallParameters
+                    if ($isMsi -and $exitCode -eq 1605) {
+                        Write-UpdateLog -Level 'INFO' -Message "$($program.DisplayName) was already removed."
+                    }
+                    elseif ($isMsi -and $exitCode -in 1641, 3010) {
+                        Write-UpdateLog -Level 'INFO' -Message (
+                            "$($program.DisplayName) removed; a restart is needed to finish."
+                        )
+                        $script:vendorRestartRequired = $true
+                    }
+                }
+                catch {
+                    $errorRecord = $_
+                    Write-UpdateLog -Level 'WARNING' -Message (
+                        "Could not uninstall $($program.DisplayName): $($errorRecord.Exception.Message)"
+                    )
+                }
             }
         }
     }
@@ -1346,15 +1399,23 @@ function Remove-LenovoVantageApp {
             return $removedAnything
         }
         if ($PSCmdlet.ShouldProcess($installerPath, 'Run Uninstall -Vantage')) {
-            Write-UpdateLog -Level 'INFO' -Message 'Removing the Lenovo Vantage service (Uninstall -Vantage)'
-            $vantageParameters = @{
-                FilePath       = $installerPath
-                ArgumentList   = 'Uninstall -Vantage'
-                Description    = 'Lenovo Commercial Vantage Uninstall -Vantage'
-                TimeoutMinutes = 30
-            }
-            Invoke-NativeProcess @vantageParameters | Out-Null
             $removedAnything = $true
+            Write-UpdateLog -Level 'INFO' -Message 'Removing the Lenovo Vantage service (Uninstall -Vantage)'
+            try {
+                $vantageParameters = @{
+                    FilePath       = $installerPath
+                    ArgumentList   = 'Uninstall -Vantage'
+                    Description    = 'Lenovo Commercial Vantage Uninstall -Vantage'
+                    TimeoutMinutes = 30
+                }
+                Invoke-NativeProcess @vantageParameters | Out-Null
+            }
+            catch {
+                $errorRecord = $_
+                Write-UpdateLog -Level 'WARNING' -Message (
+                    "Uninstall -Vantage failed: $($errorRecord.Exception.Message)"
+                )
+            }
         }
     }
 

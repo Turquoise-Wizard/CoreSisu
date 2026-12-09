@@ -94,4 +94,59 @@ Describe 'Remove-LenovoVantageApp' {
         Remove-LenovoVantageApp | Should -BeFalse
         Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 0 -Exactly
     }
+
+    It 'treats MSI exit 3010 as success and records the pending restart' {
+        $script:vendorRestartRequired = $false
+        $script:fakeUninstall = @([PSCustomObject]@{
+                DisplayName     = 'Lenovo Now'
+                UninstallString = 'MsiExec.exe /X{11111111-2222-3333-4444-555555555555}'
+            })
+        Mock -CommandName 'Invoke-NativeProcess' -MockWith { 3010 }
+        { Remove-LenovoVantageApp } | Should -Not -Throw
+        Remove-LenovoVantageApp | Should -BeTrue
+        $script:vendorRestartRequired | Should -BeTrue
+        Should -Invoke -CommandName 'Invoke-NativeProcess' -ParameterFilter {
+            $AllowedExitCodes -contains 3010 -and $AllowedExitCodes -contains 1641 -and
+            $AllowedExitCodes -contains 1605
+        }
+    }
+
+    It 'treats MSI exit 1605 as already removed' {
+        $script:fakeUninstall = @([PSCustomObject]@{
+                DisplayName     = 'Lenovo Now'
+                UninstallString = 'MsiExec.exe /X{11111111-2222-3333-4444-555555555555}'
+            })
+        Mock -CommandName 'Invoke-NativeProcess' -MockWith { 1605 }
+        { Remove-LenovoVantageApp } | Should -Not -Throw
+    }
+
+    It 'logs a WARNING and continues when an Appx removal throws' {
+        $script:fakeAppx = @([PSCustomObject]@{
+                Name            = 'E046963F.LenovoCompanion'
+                PackageFullName = 'E046963F.LenovoCompanion_1.0_x64__abc'
+            })
+        $script:fakeProvisioned = @([PSCustomObject]@{
+                DisplayName = 'E046963F.LenovoCompanion'
+                PackageName = 'prov_1'
+            })
+        Mock -CommandName 'Remove-AppxPackage' -MockWith { throw 'staged for another user' }
+        Remove-LenovoVantageApp | Should -BeTrue
+        Should -Invoke -CommandName 'Remove-AppxProvisionedPackage' -Times 1 -Exactly
+        (Get-Content -LiteralPath $logPath -Raw) | Should -Match '\[WARNING\] Could not remove'
+    }
+
+    It 'uninstalls a product listed in both registry views only once' {
+        $script:fakeUninstall = @(
+            [PSCustomObject]@{
+                DisplayName     = 'Lenovo Now'
+                UninstallString = 'MsiExec.exe /X{11111111-2222-3333-4444-555555555555}'
+            }
+            [PSCustomObject]@{
+                DisplayName     = 'Lenovo Now'
+                UninstallString = 'MsiExec.exe /X{11111111-2222-3333-4444-555555555555}'
+            }
+        )
+        Remove-LenovoVantageApp | Should -BeTrue
+        Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 1 -Exactly
+    }
 }
