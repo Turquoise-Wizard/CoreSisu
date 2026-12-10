@@ -125,6 +125,15 @@ $lenovoForcedRestartType = 'RebootForced'
 $lenovoNoRestartType = 'NoRebootRequired'
 $lenovoRestartStatusPattern = 'Reboot|Restart'
 $lenovoBiosTitlePattern = 'BIOS|UEFI'
+# A BIOS that forces a restart is staged with Lenovo's own WINUPTP -s, so that it completes when the
+# user restarts. WINUPTP exit codes: staged, staged but unconfirmed, restart first, rejected.
+$lenovoBiosFolderPath = Join-Path -Path $permanentFolderPath -ChildPath 'LenovoBios'
+$lenovoBiosMarkerPath = Join-Path -Path $permanentFolderPath -ChildPath 'LenovoBiosStaged.json'
+$lenovoDownloadRoot = 'https://download.lenovo.com/'
+$lenovoBiosStagedExitCodes = @(0, 14, 3010)
+$lenovoBiosUnconfirmedExitCodes = @(1, 2)
+$lenovoBiosRestartFirstExitCode = 13
+$lenovoBiosRejectedExitCodes = @(3, 4, 5, 6, 7, 8, 9, 10, 11)
 $dcuPath = Join-Path -Path $env:SystemDrive -ChildPath 'Program Files\Dell\CommandUpdate\dcu-cli.exe'
 $dcuMinimumVersion = [version]'5.7.2'
 # 'enable' = BIOS updates are installed on BitLocker machines (BitLocker stays suspended until the next
@@ -2007,6 +2016,328 @@ function Get-LenovoPendingUpdate {
 }
 
 
+function Suspend-SystemDriveBitLocker {
+    <#
+    .SYNOPSIS
+    Suspends BitLocker on the system drive for one restart when it is on.
+
+    .DESCRIPTION
+    Returns $true only when this call suspended BitLocker, so the caller knows that it may resume it.
+    Returns $false when BitLocker is not on, its status cannot be read, or -WhatIf is used. A failed
+    status read is logged and never thrown.
+
+    .EXAMPLE
+    $suspendedByThisRun = Suspend-SystemDriveBitLocker
+
+    .OUTPUTS
+    System.Boolean
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    [OutputType([bool])]
+    param()
+
+    $protectionStatus = $null
+    try {
+        $volume = Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction 'Stop'
+        $protectionStatus = [string]$volume.ProtectionStatus
+    }
+    catch {
+        $errorRecord = $_
+        Write-UpdateLog -Level 'INFO' -Message (
+            'BitLocker status could not be read, BitLocker is not suspended: ' +
+            $errorRecord.Exception.Message
+        )
+    }
+    if ($protectionStatus -eq 'On' -and
+        $PSCmdlet.ShouldProcess($env:SystemDrive, 'Suspend BitLocker for one restart')) {
+        $suspendParameters = @{
+            MountPoint  = $env:SystemDrive
+            RebootCount = 1
+            ErrorAction = 'Stop'
+        }
+        Suspend-BitLocker @suspendParameters | Out-Null
+        Write-UpdateLog -Level 'INFO' -Message (
+            "Suspended BitLocker on $($env:SystemDrive) for one restart (BIOS package pending)"
+        )
+        return $true
+    }
+    return $false
+}
+
+
+function Install-LenovoBiosUpdate {
+    <#
+    .SYNOPSIS
+    Stages a Lenovo BIOS update that forces a restart, so that it completes when the user restarts.
+
+    .DESCRIPTION
+    SU Helper does not install a package whose reboot type is RebootForced. This function reads the
+    package descriptor (as untrusted input, without an XmlResolver), downloads the installer from
+    download.lenovo.com, checks its SHA-256 and signature, extracts it, checks winuptp.exe and runs it
+    with -s, which stages the update without a restart. BitLocker is suspended for one restart first.
+    The descriptor's own arguments are never used, because they contain -r (restart). A marker file
+    stops the BIOS from being flashed again before the computer has restarted. Exit codes 0, 14 and 3010
+    mean staged, 1 and 2 are staged but unconfirmed, 13 defers the update, 3 to 11 are failures that
+    resume BitLocker, and any other outcome throws and leaves BitLocker suspended. BitLocker is resumed
+    only when this function suspended it. WINUPTP.log is copied to the log folder.
+
+    .PARAMETER Package
+    A Get-LenovoPendingUpdate object (PackageID, ReadmeUrl and DescriptorPath are used).
+
+    .EXAMPLE
+    Install-LenovoBiosUpdate -Package $pendingUpdate
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    [OutputType([void])]
+    param(
+        [Parameter(Mandatory)]
+        [ValidateNotNull()]
+        [PSCustomObject]
+        $Package
+    )
+
+    $packageId = [string]$Package.PackageID
+    $extractedPath = Join-Path -Path $lenovoBiosFolderPath -ChildPath 'Extracted'
+
+    # Step 1: a BIOS that was staged since the last boot is not flashed again.
+    if (Test-Path -LiteralPath $lenovoBiosMarkerPath -PathType 'Leaf') {
+        $lastBoot = (Get-CimInstance -ClassName 'Win32_OperatingSystem' -ErrorAction 'Stop').LastBootUpTime
+        $markerPackageId = $null
+        $stagedAt = $null
+        try {
+            $marker = Get-Content -LiteralPath $lenovoBiosMarkerPath -Raw -ErrorAction 'Stop' |
+                ConvertFrom-Json -ErrorAction 'Stop'
+            $markerPackageId = [string]$marker.PackageID
+            $stagedAt = [datetime]::Parse(
+                [string]$marker.StagedAt,
+                [System.Globalization.CultureInfo]::InvariantCulture,
+                [System.Globalization.DateTimeStyles]::RoundtripKind
+            )
+        }
+        catch {
+            $errorRecord = $_
+            Write-UpdateLog -Level 'WARNING' -Message (
+                "The Lenovo BIOS marker could not be read and is deleted: $($errorRecord.Exception.Message)"
+            )
+            Remove-Item -LiteralPath $lenovoBiosMarkerPath -Force -ErrorAction 'SilentlyContinue'
+        }
+        if ($null -ne $stagedAt -and $markerPackageId -eq $packageId) {
+            if ($stagedAt.ToUniversalTime() -gt $lastBoot.ToUniversalTime()) {
+                Write-UpdateLog -Level 'INFO' -Message (
+                    "Lenovo BIOS update $packageId is already staged; it completes at the next restart"
+                )
+                $script:vendorRestartRequired = $true
+                return
+            }
+            Write-UpdateLog -Level 'WARNING' -Message (
+                "Lenovo BIOS update $packageId was staged before the last restart but did not take " +
+                'effect; staging it again'
+            )
+            Remove-Item -LiteralPath $lenovoBiosMarkerPath -Force -ErrorAction 'SilentlyContinue'
+        }
+    }
+
+    # Step 2: the descriptor is untrusted input.
+    $descriptor = New-Object -TypeName 'System.Xml.XmlDocument'
+    $descriptor.XmlResolver = $null
+    $descriptor.Load($Package.DescriptorPath)
+    $packageNode = $descriptor.SelectSingleNode('/Package')
+    if ($null -eq $packageNode -or $packageNode.GetAttribute('id') -ne $packageId) {
+        throw "The descriptor of Lenovo BIOS update $packageId does not describe that package"
+    }
+    $fileNode = $descriptor.SelectSingleNode('/Package/Files/Installer/File')
+    $installerName = ''
+    $expectedHash = ''
+    if ($null -ne $fileNode) {
+        $installerName = [string]$fileNode.SelectSingleNode('Name').InnerText
+        $expectedHash = ([string]$fileNode.SelectSingleNode('CRC').InnerText).Trim()
+    }
+    # \z, not $, so that a trailing line feed cannot slip into the file name.
+    if ($installerName -notmatch '^[A-Za-z0-9_]+\.exe\z') {
+        throw "The installer name of Lenovo BIOS update $packageId is not a plain .exe file name"
+    }
+    $readmeUrl = [string]$Package.ReadmeUrl
+    if (-not $readmeUrl.StartsWith($lenovoDownloadRoot, [System.StringComparison]::Ordinal)) {
+        throw "Lenovo BIOS update $packageId points outside ${lenovoDownloadRoot}: $($Package.ReadmeUrl)"
+    }
+    $installNode = $descriptor.SelectSingleNode('/Package/Install/Cmdline')
+    if ($null -eq $installNode -or $installNode.InnerText -notmatch 'winuptp\.exe') {
+        Write-UpdateLog -Level 'WARNING' -Message (
+            "Lenovo BIOS update $packageId does not use winuptp.exe and is not staged by this script"
+        )
+        return
+    }
+
+    # Step 3
+    if (-not (Test-BiosUpdatePower)) {
+        Write-UpdateLog -Level 'WARNING' -Message (
+            "Lenovo BIOS update $packageId is deferred until the computer has AC power"
+        )
+        $script:retryNeeded = $true
+        return
+    }
+    if (-not $PSCmdlet.ShouldProcess($lenovoBiosFolderPath, "Stage Lenovo BIOS update $packageId")) {
+        return
+    }
+
+    $suspendedHere = $false
+    $bitLockerResumed = $false
+    try {
+        # Step 4
+        if (Test-Path -LiteralPath $lenovoBiosFolderPath) {
+            Remove-Item -LiteralPath $lenovoBiosFolderPath -Recurse -Force -ErrorAction 'Stop'
+        }
+        New-Item -ItemType 'Directory' -Path $lenovoBiosFolderPath -Force | Out-Null
+
+        $downloadUri = $readmeUrl.Substring(0, $readmeUrl.LastIndexOf('/') + 1) + $installerName
+        $installerPath = Join-Path -Path $lenovoBiosFolderPath -ChildPath $installerName
+        $previousProgress = $ProgressPreference
+        try {
+            $ProgressPreference = 'SilentlyContinue'
+            [System.Net.ServicePointManager]::SecurityProtocol = (
+                [System.Net.ServicePointManager]::SecurityProtocol -bor
+                [System.Net.SecurityProtocolType]::Tls12
+            )
+            Write-UpdateLog -Level 'INFO' -Message "Downloading Lenovo BIOS update $packageId from $downloadUri"
+            $downloadParameters = @{
+                Uri             = $downloadUri
+                OutFile         = $installerPath
+                UseBasicParsing = $true
+                ErrorAction     = 'Stop'
+            }
+            Invoke-WebRequest @downloadParameters
+        }
+        catch {
+            $errorRecord = $_
+            Write-UpdateLog -Level 'WARNING' -Message (
+                "Lenovo BIOS update $packageId could not be downloaded and is retried later: " +
+                $errorRecord.Exception.Message
+            )
+            $script:retryNeeded = $true
+            return
+        }
+        finally {
+            $ProgressPreference = $previousProgress
+        }
+
+        # Step 5
+        $actualHash = (Get-FileHash -LiteralPath $installerPath -Algorithm 'SHA256' -ErrorAction 'Stop').Hash
+        if ($actualHash -ne $expectedHash) {
+            throw "The SHA-256 of Lenovo BIOS update $packageId does not match its descriptor"
+        }
+        Test-InstallerSignature -Path $installerPath -SignerPattern 'Lenovo'
+
+        # Step 6
+        $extractParameters = @{
+            FilePath       = $installerPath
+            ArgumentList   = '/VERYSILENT /DIR="{0}" /EXTRACT="YES"' -f $extractedPath
+            Description    = "Extract Lenovo BIOS update $packageId"
+            TimeoutMinutes = 10
+        }
+        Invoke-NativeProcess @extractParameters | Out-Null
+        $winuptpPath = Join-Path -Path $extractedPath -ChildPath 'winuptp.exe'
+        if (-not (Test-Path -LiteralPath $winuptpPath -PathType 'Leaf')) {
+            throw "Lenovo BIOS update $packageId did not extract winuptp.exe"
+        }
+        Test-InstallerSignature -Path $winuptpPath -SignerPattern 'Lenovo'
+
+        # Step 7: -s stages the update. The descriptor's own arguments contain -r and are never used.
+        $suspendedHere = Suspend-SystemDriveBitLocker
+        $stageParameters = @{
+            FilePath         = $winuptpPath
+            ArgumentList     = '-s'
+            Description      = "Stage Lenovo BIOS update $packageId"
+            AllowedExitCodes = @(
+                $lenovoBiosStagedExitCodes + $lenovoBiosUnconfirmedExitCodes +
+                $lenovoBiosRestartFirstExitCode + $lenovoBiosRejectedExitCodes
+            )
+            TimeoutMinutes   = 60
+        }
+        $stageExitCode = Invoke-NativeProcess @stageParameters
+
+        # Step 8
+        $failureMessage = $null
+        $stagedCodes = $lenovoBiosStagedExitCodes + $lenovoBiosUnconfirmedExitCodes
+        if ($stageExitCode -in $stagedCodes) {
+            $markerLevel = 'INFO'
+            $markerText = "Lenovo BIOS update $packageId is staged and completes at the next restart."
+            if ($stageExitCode -in $lenovoBiosUnconfirmedExitCodes) {
+                $markerLevel = 'WARNING'
+                $markerText = (
+                    "Lenovo BIOS update $packageId returned exit code $stageExitCode, so staging is " +
+                    'unconfirmed; check WINUPTP.log.'
+                )
+            }
+            [PSCustomObject]@{
+                PackageID = $packageId
+                StagedAt  = (Get-Date).ToUniversalTime().ToString('o')
+            } | ConvertTo-Json | Set-Content -LiteralPath $lenovoBiosMarkerPath -Encoding 'UTF8'
+            $script:vendorRestartRequired = $true
+            Write-UpdateLog -Level $markerLevel -Message (
+                "$markerText The user must choose Restart, not Shut down, for the update to complete."
+            )
+        }
+        elseif ($stageExitCode -eq $lenovoBiosRestartFirstExitCode) {
+            Write-UpdateLog -Level 'WARNING' -Message (
+                "Lenovo BIOS update $packageId needs a restart before it can be staged; it is retried later"
+            )
+            $script:vendorRestartRequired = $true
+            $script:retryNeeded = $true
+        }
+        elseif ($stageExitCode -in $lenovoBiosRejectedExitCodes) {
+            $failureMessage = "Lenovo BIOS update $packageId failed with exit code $stageExitCode"
+        }
+        else {
+            throw "Lenovo BIOS update $packageId returned the unexpected exit code $stageExitCode"
+        }
+
+        if ($suspendedHere -and ($stageExitCode -eq $lenovoBiosRestartFirstExitCode -or
+                $stageExitCode -in $lenovoBiosRejectedExitCodes)) {
+            try {
+                Resume-BitLocker -MountPoint $env:SystemDrive -ErrorAction 'Stop' | Out-Null
+                $bitLockerResumed = $true
+                Write-UpdateLog -Level 'INFO' -Message (
+                    "BitLocker on $($env:SystemDrive) was resumed because no BIOS update was staged"
+                )
+            }
+            catch {
+                $errorRecord = $_
+                Write-UpdateLog -Level 'WARNING' -Message (
+                    "BitLocker could not be resumed: $($errorRecord.Exception.Message)"
+                )
+            }
+        }
+        if ($null -ne $failureMessage) {
+            throw $failureMessage
+        }
+    }
+    catch {
+        if ($suspendedHere -and -not $bitLockerResumed) {
+            Write-UpdateLog -Level 'WARNING' -Message (
+                "BitLocker stays suspended on $($env:SystemDrive) until the next restart, because a BIOS " +
+                'update may have been staged'
+            )
+        }
+        throw
+    }
+    finally {
+        $winuptpLogPath = Join-Path -Path $extractedPath -ChildPath 'WINUPTP.log'
+        if (Test-Path -LiteralPath $winuptpLogPath -PathType 'Leaf') {
+            try {
+                $logCopyPath = Join-Path -Path $logFolderPath -ChildPath "$computerName-WINUPTP.log"
+                Copy-Item -LiteralPath $winuptpLogPath -Destination $logCopyPath -Force -ErrorAction 'Stop'
+            }
+            catch {
+                $errorRecord = $_
+                Write-UpdateLog -Level 'WARNING' -Message (
+                    "WINUPTP.log could not be copied: $($errorRecord.Exception.Message)"
+                )
+            }
+        }
+    }
+}
+
+
 function Invoke-LenovoUpdate {
     <#
     .SYNOPSIS
@@ -2030,7 +2361,9 @@ function Invoke-LenovoUpdate {
     unexpected exit code, an unfinished update session, an unreadable history, a missing row or an
     unrecognized status)
     leaves BitLocker suspended until the next restart, which is safer than flashing a staged BIOS with
-    BitLocker on. Lenovo's own logs are copied in every case. The caller checks Test-BiosUpdatePower first.
+    BitLocker on. A BIOS that forces a restart is staged by Install-LenovoBiosUpdate after the other
+    updates, and BitLocker then stays suspended whatever the SU Helper rows say. Lenovo's own logs are
+    copied in every case. The caller checks Test-BiosUpdatePower first.
 
     .EXAMPLE
     Invoke-LenovoUpdate
@@ -2077,6 +2410,16 @@ function Invoke-LenovoUpdate {
             $pendingUpdates | Where-Object { $_.RebootType -eq $lenovoForcedRestartType } |
                 ForEach-Object { $_.PackageID }
         )
+        # SU Helper skips these; Install-LenovoBiosUpdate stages them after the other updates.
+        $biosToStage = @()
+        if ($lenovoSuspendBitLockerForBios) {
+            $biosToStage = @(
+                $pendingUpdates | Where-Object {
+                    $_.PackageType -eq 'Bios' -and $_.RebootType -eq $lenovoForcedRestartType
+                }
+            )
+        }
+        $biosToStageIds = @($biosToStage | ForEach-Object { $_.PackageID })
 
         # The scan adds the available packages to the history; this snapshot is the diff baseline.
         $baseline = @(Get-LenovoUpdateHistory)
@@ -2090,31 +2433,7 @@ function Invoke-LenovoUpdate {
                 }
             )
             if ($biosPending.Count -gt 0) {
-                $protectionStatus = $null
-                try {
-                    $volume = Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction 'Stop'
-                    $protectionStatus = [string]$volume.ProtectionStatus
-                }
-                catch {
-                    $errorRecord = $_
-                    Write-UpdateLog -Level 'INFO' -Message (
-                        'BitLocker status could not be read, BitLocker is not suspended: ' +
-                        $errorRecord.Exception.Message
-                    )
-                }
-                if ($protectionStatus -eq 'On' -and
-                    $PSCmdlet.ShouldProcess($env:SystemDrive, 'Suspend BitLocker for one restart')) {
-                    $suspendParameters = @{
-                        MountPoint  = $env:SystemDrive
-                        RebootCount = 1
-                        ErrorAction = 'Stop'
-                    }
-                    Suspend-BitLocker @suspendParameters | Out-Null
-                    $suspendedByThisRun = $true
-                    Write-UpdateLog -Level 'INFO' -Message (
-                        "Suspended BitLocker on $($env:SystemDrive) for one restart (BIOS package pending)"
-                    )
-                }
+                $suspendedByThisRun = Suspend-SystemDriveBitLocker
             }
         }
 
@@ -2221,7 +2540,8 @@ function Invoke-LenovoUpdate {
                 )
             }
             elseif ([string]$row.Status -notmatch $lenovoInstalledStatusPattern -and
-                [string]$row.Status -ne $lenovoNotApplicableStatus) {
+                [string]$row.Status -ne $lenovoNotApplicableStatus -and
+                [string]$row.PackageID -notin $biosToStageIds) {
                 $skipReason = '(needs a forced restart or power-off, skipped by design)'
                 if ([string]$row.PackageID -in $forcedRestartIds) {
                     $skipReason = '(the package forces a restart, so it is skipped by design)'
@@ -2230,6 +2550,13 @@ function Invoke-LenovoUpdate {
                     "Lenovo package $($row.PackageID) '$($row.Title)' was not installed $skipReason"
                 )
             }
+        }
+
+        foreach ($biosPackage in $biosToStage) {
+            # The outcome is unknown until Install-LenovoBiosUpdate has finished, so BitLocker stays
+            # suspended even when an SU Helper BIOS row failed.
+            $noBiosStaged = $false
+            Install-LenovoBiosUpdate -Package $biosPackage
         }
 
         $failedRows = @($changedRows | Where-Object { [string]$_.Status -match $lenovoFailedStatusPattern })

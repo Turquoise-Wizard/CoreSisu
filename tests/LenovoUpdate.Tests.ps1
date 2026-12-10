@@ -138,8 +138,8 @@ Describe 'Invoke-LenovoUpdate' {
         Mock -CommandName 'Wait-LenovoUpdateSession' -MockWith { $true }
         Mock -CommandName 'Set-LenovoVantageConfiguration' -MockWith { }
         Mock -CommandName 'Get-LenovoPendingUpdate' -MockWith { $script:pendingUpdates }
+        Mock -CommandName 'Install-LenovoBiosUpdate' -MockWith { }
     }
-
     It 'calls SU Helper with -autoupdate -reboottype 0,3,5 -noreboot' {
         Invoke-LenovoUpdate
         Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 1 -Exactly -ParameterFilter {
@@ -398,8 +398,98 @@ Describe 'Invoke-LenovoUpdate' {
         }
     }
 
-    Context 'BitLocker resume when no BIOS update is staged' {
+    Context 'forced-restart BIOS' {
         BeforeEach {
+            $script:pendingUpdates = @(
+                New-FakePendingUpdate -PackageID 'r0zuj32w' -PackageType 'Bios' -RebootType 'RebootForced'
+            )
+            $script:historyScan = @(
+                New-FakeUpdateRow -PackageID 'r0zuj32w' -Status 'Applicable' -Title 'BIOS 1.3'
+            )
+            $script:historyAfter = $script:historyScan
+        }
+
+        It 'stages a forced-restart BIOS after the other updates' {
+            $script:callOrder = [System.Collections.Generic.List[string]]::new()
+            Mock -CommandName 'Wait-LenovoUpdateSession' -MockWith {
+                $script:callOrder.Add('wait')
+                $true
+            }
+            Mock -CommandName 'Install-LenovoBiosUpdate' -MockWith { $script:callOrder.Add('stage') }
+            Invoke-LenovoUpdate
+            Should -Invoke -CommandName 'Install-LenovoBiosUpdate' -Times 1 -Exactly -ParameterFilter {
+                $Package.PackageID -eq 'r0zuj32w'
+            }
+            $script:callOrder -join ',' | Should -Be 'wait,wait,stage'
+        }
+
+        It 'stages the BIOS even when a driver failed' {
+            $script:historyScan = @(
+                New-FakeUpdateRow -PackageID 'bad' -Status 'Available'
+                New-FakeUpdateRow -PackageID 'r0zuj32w' -Status 'Applicable' -Title 'BIOS 1.3'
+            )
+            $script:historyAfter = @(
+                New-FakeUpdateRow -PackageID 'bad' -Status 'Failed'
+                New-FakeUpdateRow -PackageID 'r0zuj32w' -Status 'Applicable' -Title 'BIOS 1.3'
+            )
+            { Invoke-LenovoUpdate } | Should -Throw -ExpectedMessage '*failed for: bad*'
+            Should -Invoke -CommandName 'Install-LenovoBiosUpdate' -Times 1 -Exactly
+        }
+
+        It 'does not stage a BIOS when <Name>' -ForEach @(
+            @{ Name = 'SU Helper is busy'; Busy = $true }
+            @{ Name = 'the update does not finish'; Busy = $false }
+        ) {
+            if ($Busy) {
+                $script:updateExitCode = 2
+            }
+            else {
+                $script:waitCalls = 0
+                Mock -CommandName 'Wait-LenovoUpdateSession' -MockWith {
+                    $script:waitCalls++
+                    $script:waitCalls -lt 2
+                }
+            }
+            Invoke-LenovoUpdate
+            Should -Invoke -CommandName 'Install-LenovoBiosUpdate' -Times 0 -Exactly
+        }
+
+        It 'does not stage a BIOS when BIOS updates are switched off' {
+            $lenovoSuspendBitLockerForBios = $false
+            Invoke-LenovoUpdate
+            Should -Invoke -CommandName 'Install-LenovoBiosUpdate' -Times 0 -Exactly
+        }
+
+        It 'leaves other forced-restart firmware alone' {
+            $script:pendingUpdates = @(
+                New-FakePendingUpdate -PackageID 'r0zuj32w' -PackageType 'FirmWare' -RebootType 'RebootForced'
+            )
+            Invoke-LenovoUpdate
+            Should -Invoke -CommandName 'Install-LenovoBiosUpdate' -Times 0 -Exactly
+        }
+
+        It 'does not say a staged BIOS was not installed' {
+            Invoke-LenovoUpdate
+            Get-Content -LiteralPath $logPath -Raw | Should -Not -Match 'was not installed'
+        }
+
+        It 'keeps BitLocker suspended when a BIOS is staged after another BIOS row failed' {
+            $script:historyScan = @(
+                New-FakeUpdateRow -PackageID 'other' -Status 'Available' -Title 'BIOS 1.2'
+                New-FakeUpdateRow -PackageID 'r0zuj32w' -Status 'Applicable' -Title 'BIOS 1.3'
+            )
+            $script:historyAfter = @(
+                New-FakeUpdateRow -PackageID 'other' -Status 'Failed' -Title 'BIOS 1.2'
+                New-FakeUpdateRow -PackageID 'r0zuj32w' -Status 'Applicable' -Title 'BIOS 1.3'
+            )
+            { Invoke-LenovoUpdate } | Should -Throw -ExpectedMessage '*failed for: other*'
+            Should -Invoke -CommandName 'Suspend-BitLocker' -Times 1 -Exactly
+            Should -Invoke -CommandName 'Install-LenovoBiosUpdate' -Times 1 -Exactly
+            Should -Invoke -CommandName 'Resume-BitLocker' -Times 0 -Exactly
+        }
+    }
+
+    Context 'BitLocker resume when no BIOS update is staged' {        BeforeEach {
             $script:historyBefore = @()
             $script:historyScan = @(New-FakeUpdateRow -PackageID 'bios' -Status 'Available' -Title 'BIOS 1.2')
         }
