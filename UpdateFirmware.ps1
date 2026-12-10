@@ -117,8 +117,12 @@ $lenovoBusyExitCode = 2
 $lenovoParameterErrorExitCode = 1
 $lenovoUpdateClassNames = @('Lenovo_Updates', 'LenovoUpdates')
 $lenovoLogSourcePath = Join-Path -Path $env:ProgramData -ChildPath 'Lenovo\Vantage\Logs'
-$lenovoFailedStatusPattern = 'Fail'
-$lenovoInstalledStatusPattern = '^Installed'
+# Status values in Lenovo_Updates, and the reboot types in UpdateTaskList.xml.
+$lenovoFailedStatusPattern = 'Fail|Timeout|NotExist'
+$lenovoInstalledStatusPattern = '^(Already)?Installed|^InstallSuccess|^Success'
+$lenovoNotApplicableStatus = 'NotApplicable'
+$lenovoForcedRestartType = 'RebootForced'
+$lenovoNoRestartType = 'NoRebootRequired'
 $lenovoRestartStatusPattern = 'Reboot|Restart'
 $lenovoBiosTitlePattern = 'BIOS|UEFI'
 $dcuPath = Join-Path -Path $env:SystemDrive -ChildPath 'Program Files\Dell\CommandUpdate\dcu-cli.exe'
@@ -1957,6 +1961,52 @@ function Wait-LenovoUpdateSession {
     }
 }
 
+function Get-LenovoPendingUpdate {
+    <#
+    .SYNOPSIS
+    Reads the packages that Lenovo's last scan found applicable.
+
+    .DESCRIPTION
+    Reads UpdateTaskList.xml in $lenovoSessionPath (UTF-16) and returns one object for each
+    CheckForUpdatesResult/UpdateList/UpdateInformation element, with the properties PackageID, PackageType,
+    RebootType, Title, Version, ReadmeUrl and DescriptorPath as strings. Returns nothing when the file does
+    not exist, because Lenovo can delete the list when nothing is left. Throws when the file cannot be read
+    or parsed. The file is read as SYSTEM from ProgramData, so the XML is loaded without an XmlResolver.
+
+    .EXAMPLE
+    $pendingUpdates = @(Get-LenovoPendingUpdate)
+
+    .OUTPUTS
+    System.Management.Automation.PSCustomObject
+    #>
+    [CmdletBinding()]
+    [OutputType([PSCustomObject])]
+    param()
+
+    $listPath = Join-Path -Path $lenovoSessionPath -ChildPath 'UpdateTaskList.xml'
+    if (-not (Test-Path -LiteralPath $listPath -PathType 'Leaf')) {
+        Write-UpdateLog -Level 'INFO' -Message 'Lenovo left no UpdateTaskList.xml; no package is pending'
+        return
+    }
+
+    $listDocument = New-Object -TypeName 'System.Xml.XmlDocument'
+    $listDocument.XmlResolver = $null
+    $listDocument.Load($listPath)
+    $updateNodes = @($listDocument.SelectNodes('/CheckForUpdatesResult/UpdateList/UpdateInformation'))
+    foreach ($updateNode in $updateNodes) {
+        [PSCustomObject]@{
+            PackageID      = [string]$updateNode.PackageID
+            PackageType    = [string]$updateNode.PackageType
+            RebootType     = [string]$updateNode.PackageRebootType
+            Title          = [string]$updateNode.PackageDesc
+            Version        = [string]$updateNode.PackageVersion
+            ReadmeUrl      = [string]$updateNode.ReadmeUrl
+            DescriptorPath = [string]$updateNode.PackageDescPath
+        }
+    }
+}
+
+
 function Invoke-LenovoUpdate {
     <#
     .SYNOPSIS
@@ -1971,7 +2021,9 @@ function Invoke-LenovoUpdate {
     Helper's exit code 0 only means that a session was triggered and it returns within seconds, so after
     the scan and after the update Wait-LenovoUpdateSession waits for the add-in's own log to report the
     end of the session before the Lenovo_Updates history is read. Lenovo's own update schedule is
-    switched off again afterwards. When this run
+    switched off again afterwards. Get-LenovoPendingUpdate is read once after the scan: a BIOS package that
+    forces a restart is not installed by SU Helper and does not suspend BitLocker, and a damaged list
+    throws before BitLocker is touched. When this run
     suspended BitLocker, it is resumed only when the outcome shows that no BIOS update was staged: the
     update was declined, SU Helper was busy or reported a parameter error, or every pending BIOS row is
     still in the history and now reports a failure. Any other outcome (an unchanged BIOS row, an
@@ -2019,13 +2071,22 @@ function Invoke-LenovoUpdate {
             return
         }
 
+        # A damaged list throws here, before BitLocker is touched.
+        $pendingUpdates = @(Get-LenovoPendingUpdate)
+        $forcedRestartIds = @(
+            $pendingUpdates | Where-Object { $_.RebootType -eq $lenovoForcedRestartType } |
+                ForEach-Object { $_.PackageID }
+        )
+
         # The scan adds the available packages to the history; this snapshot is the diff baseline.
         $baseline = @(Get-LenovoUpdateHistory)
         if ($lenovoSuspendBitLockerForBios) {
             $biosPending = @(
                 $baseline | Where-Object {
                     $_.Title -match $lenovoBiosTitlePattern -and
-                    [string]$_.Status -notmatch $lenovoInstalledStatusPattern
+                    [string]$_.Status -notmatch $lenovoInstalledStatusPattern -and
+                    [string]$_.Status -ne $lenovoNotApplicableStatus -and
+                    [string]$_.PackageID -notin $forcedRestartIds
                 }
             )
             if ($biosPending.Count -gt 0) {
@@ -2142,7 +2203,13 @@ function Invoke-LenovoUpdate {
                 "Lenovo package $($row.PackageID) '$($row.Title)' $($row.Version) ($($row.Severity)): " +
                 $row.Status
             )
-            if ([string]$row.Status -match $lenovoRestartStatusPattern) {
+            $pendingUpdate = $pendingUpdates | Where-Object { $_.PackageID -eq [string]$row.PackageID } |
+                Select-Object -First 1
+            $needsRestart = $null -ne $pendingUpdate -and
+                -not [string]::IsNullOrEmpty($pendingUpdate.RebootType) -and
+                $pendingUpdate.RebootType -ne $lenovoNoRestartType
+            if ([string]$row.Status -match $lenovoRestartStatusPattern -or
+                ([string]$row.Status -match $lenovoInstalledStatusPattern -and $needsRestart)) {
                 $script:vendorRestartRequired = $true
             }
         }
@@ -2153,10 +2220,14 @@ function Invoke-LenovoUpdate {
                     "earlier run (Status: $($row.Status))"
                 )
             }
-            elseif ([string]$row.Status -notmatch $lenovoInstalledStatusPattern) {
+            elseif ([string]$row.Status -notmatch $lenovoInstalledStatusPattern -and
+                [string]$row.Status -ne $lenovoNotApplicableStatus) {
+                $skipReason = '(needs a forced restart or power-off, skipped by design)'
+                if ([string]$row.PackageID -in $forcedRestartIds) {
+                    $skipReason = '(the package forces a restart, so it is skipped by design)'
+                }
                 Write-UpdateLog -Level 'WARNING' -Message (
-                    "Lenovo package $($row.PackageID) '$($row.Title)' was not installed " +
-                    '(needs a forced restart or power-off, skipped by design)'
+                    "Lenovo package $($row.PackageID) '$($row.Title)' was not installed $skipReason"
                 )
             }
         }
