@@ -16,7 +16,8 @@ A3. The script was tested once on a real Lenovo (ThinkPad L490, 2026-12-10). Tha
 B. MUST BE CHECKED ON A REAL LENOVO (plan Task 9, plus these extra items)
 -----------------------------------------------------------------------
 B1. [FIXED] AppPackage\ is back in the new package, so config.json refers to files that
-    exist. Install -ThinInstaller needs the msixbundle (it extracts the Vantage service setup from it).
+    exist. It is not confirmed that Install -ThinInstaller extracts the Vantage service setup
+    from the msixbundle (see B23).
 B2. [ANSWERED by the test of 2026-12-10] "LenovoVantageService" is the right service name.
 B3. Do the "Lenovo Now" and "Lenovo Service Bridge" uninstallers really run silently with
     Inno switches (/VERYSILENT /SUPPRESSMSGBOXES /NORESTART)? If not, they could show a
@@ -61,13 +62,28 @@ B18. Is the end line "SystemUpdate_DoAutoUpdate auto update end!" also written f
      session, not only for a scan? If not, every update run waits 120 minutes and is deferred.
 B19. Which Status values appear in Lenovo_Updates after an install? The script matches
      Installed, AlreadyInstalled, InstallSuccess and Success as installed, and Fail, Timeout and
-     NotExist as failed. Anything else is logged as not installed.
+     NotExist as failed. Any other status is logged as it is and is not treated as installed or failed.
 B20. Can the SYSTEM account download from download.lenovo.com through the proxy? If not, the
      BIOS step is deferred every day (WARNING in the log).
 B21. Is winuptp.exe signed by Lenovo? If it is not, the script stops the BIOS update with an
      error before it touches BitLocker.
 B22. Does WINUPTP.log land in the extracted folder (LenovoBios\Extracted\), where the script
      looks for it? If not, it is not copied to the log folder.
+
+B23. Does Install -ThinInstaller need AppPackage\ (the msixbundle)? The claim that it extracts the
+     service setup from it is not confirmed. If it does not, the 525 MB msixbundle can leave the
+     package.
+B24. Final review of the BIOS step (the first code on the branch that read the real list file). Does a
+     shut down with Fast Startup, while a BIOS is staged, use up BitLocker's one-restart suspension?
+     The script asks for Restart, not Shut down, but a user may shut down.
+B25. Does the update call right after the scan get "busy" or get lost because the add-in is
+     shutting down after the scan session? If so, add one short retry.
+B26. What is the reboot type name of a package that needs a power-off? A pending BIOS of that
+     type suspends BitLocker for nothing, because SU Helper is not told to install it.
+B27. Final review of the list file: Get-LenovoPendingUpdate now reads
+     /UpateTaskListInfo/CheckForUpdatesResult/UpdateList/UpdateInformation (it read 0 packages
+     before). On the ThinkPad the log must say "Read N pending Lenovo packages" with N above 0.
+     The unit tests missed the old error because their fixture had the same wrong root.
 
 C. DEFERRED MINOR FINDINGS (code and tests)
 -------------------------------------------
