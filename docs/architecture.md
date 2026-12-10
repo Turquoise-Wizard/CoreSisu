@@ -13,11 +13,11 @@ Other files in the repo:
   - `VantageInstaller.exe` (`$lenovoInstallerName`)
   - `SystemUpdate\SuHelperSetup.exe`
   - `config.json`
-  - `AppPackage\`: the msixbundle. `Install -Lite` extracts the Vantage service setup from it, so it must stay.
+  - `AppPackage\`: the msixbundle. `Install -ThinInstaller` extracts the Vantage service setup from it, so it must stay.
   - `LVSAddins\`: the add-ins. The owner removed the ones that aren't needed; `LenovoSystemUpdateAddin` and `VantageCoreAddin` are required.
   - `VantageDisableAutomaticSystemUpdates.reg`: a group-policy file. It is **not** used, because this project never writes group policies.
   - The msixbundle is about 525 MB, which is over GitHub's 100 MB file limit without Git LFS.
-- `tests\`: Pester tests. They load the script through its AST and never run the main block. Run them with `tests\Invoke-Test.ps1`.
+- `tests\`: Pester tests, one file for each area (for example `LenovoSession`, `LenovoBios`, `LenovoUpdate` and `NativeProcess`). They load the script through its AST and never run the main block. Run them with `tests\Invoke-Test.ps1`.
 - `README.md`: a one-line description.
 
 Older script variants (an older `UpdateFirmware.ps1`, `UpdateFirmware – Oma.ps1`, `ManufacturerUpdates - Alkuperäinen.ps1`) are in git history but deleted from the working tree. "Oma" is Finnish for "own" and "Alkuperäinen" means "original". The current script was called `UpdateFirmware-Claude.ps1` until commit `a286f93` renamed it to `UpdateFirmware.ps1`.
@@ -56,7 +56,7 @@ The main flow at the bottom of the script:
 
 - on a deployment run without a real password, throw before anything else happens (a deployment run is always due, so this check comes first for every vendor).
 - detect the manufacturer (`Get-UpdateVendor`): `*Dell*` means Dell; `HP*` or `*Hewlett*` means HP; `*Lenovo*` means Lenovo, but only when the model is a ThinkPad, ThinkCentre or ThinkStation (any other Lenovo is rejected as unsupported); anything else throws.
-- on Lenovo, run `Remove-LenovoVantageApp` every day, before the due check (see the Lenovo branch). If it removed anything, the logs are still copied to the share.
+- on Lenovo, run `Remove-LenovoVantageApp` and `Set-LenovoVantageConfiguration` every day, before the due check (see the Lenovo branch). If it removed anything, the logs are still copied to the share.
 - run `Install-PermanentFile`, then `Initialize-BiosPassword`, then `Register-RecurringTask`.
 - run the power gate `Test-BiosUpdatePower`: AC power plus at least 50% battery. A desktop without a battery passes. A portable chassis whose battery cannot be read is deferred.
 - apply the vendor updates (the three branches are described below).
@@ -81,17 +81,38 @@ The main flow at the bottom of the script:
 - exit codes handled: `3010` means restart needed; `256/257` mean no recommendations.
 
 **Lenovo branch:**
-- runs `Remove-LenovoVantageApp` every day, before `Test-UpdateDue`. It removes the other Lenovo apps (the Vantage and Companion Appx packages, Lenovo System Update, Lenovo Now, Lenovo Service Bridge).
-- `Enable-LenovoVantageLogging` runs before the install, so the service starts with logging on. It turns on Vantage file logging in the documented way: `LenovoVantageShell` and `AllLogs` are set to `Trace` under `HKLM:\SOFTWARE\WOW6432Node\Lenovo\VantageService\FileLogger`. The logs go to `%ProgramData%\Lenovo\Vantage\Logs\<component>\`. It is best effort: a failure is logged as a WARNING.
-- `Install-LenovoVantageLite` runs `VantageInstaller.exe Install -Lite -SuHelper` (`$lenovoInstallArguments`) from the `LenovoCommercialVantage\` folder. That installs only the Vantage service and add-ins (no Vantage app) and SU Helper.
+- Every day, before `Test-UpdateDue`, the main block runs `Remove-LenovoVantageApp` and `Set-LenovoVantageConfiguration`.
+  - `Remove-LenovoVantageApp` removes the other Lenovo apps (the Vantage and Companion Appx packages, Lenovo System Update, Lenovo Now, Lenovo Service Bridge).
+  - `Set-LenovoVantageConfiguration` switches off Lenovo's own update schedule. It sets `SchedulerAbility` to `OFF` in `UpdateSchedule.xml` and disables the three add-in tasks under `\Lenovo\Vantage\Schedule\` (`LenovoSystemUpdateAddin_WeeklyTask`, `_TVSUUpdateTask` and `_TVSUUpdateTask_Once`). The add-in creates the tasks late and re-enables one of them each time it starts, so the script repeats this every day and after each update session (in the `finally` block of `Invoke-LenovoUpdate`). It is best effort and logs only what it changes.
+- `Enable-LenovoVantageLogging` runs before the install, so the service starts with logging on. It sets `LenovoVantageShell` and `AllLogs` to `Trace` under `HKLM:\SOFTWARE\WOW6432Node\Lenovo\VantageService\FileLogger`. The logs go to `%ProgramData%\Lenovo\Vantage\Logs\<component>\`. It is best effort: a failure is a WARNING.
+- `Install-LenovoThinInstaller` runs `VantageInstaller.exe Install -ThinInstaller` (`$lenovoInstallArguments`) from the `LenovoCommercialVantage\` folder. That installs the Vantage service, the add-ins and SU Helper, without the Vantage app.
   - It does nothing if SU Helper and the `LenovoVantageService` service are already there.
-  - The installer refuses to install Lite over a standard Vantage. `Remove-LenovoVantageApp` runs `Uninstall -Vantage` first in that case.
+  - The installer refuses to install over a standard Vantage. `Remove-LenovoVantageApp` runs `Uninstall -Vantage` first in that case.
   - An install failure is not caught, so it ends the run with exit code 1.
-- `Set-LenovoVantageConfiguration` disables the System Update add-in's own auto-update tasks under `\Lenovo\Vantage\Schedule\`: `LenovoSystemUpdateAddin_WeeklyTask`, `_TVSUUpdateTask` (monthly) and `_TVSUUpdateTask_Once`. Only this script applies updates. It runs after the install, because the add-in creates the tasks, and it is best effort.
-- `Invoke-LenovoUpdate` runs SU Helper with `-autoupdate -reboottype 0,3,5 -noreboot`. Packages that need a restart are installed, but the restart is never done. If `$lenovoSuspendBitLockerForBios` is true, a `-scanonly` run first finds out whether a BIOS package is pending, and BitLocker is then suspended for one restart (`Suspend-BitLocker -RebootCount 1`) before the install. If this run suspended BitLocker, the `finally` block calls `Resume-BitLocker` only when the outcome shows that no BIOS update was staged: the update was declined, SU Helper was busy or reported a parameter error (exit 1), or every pending BIOS row is still in the history and changed to a failed status. SU Helper's exit code 0 only means the update session was triggered, so the session may still be running when the history is read. That is why an unchanged BIOS row also counts as unknown. In every other case (a staged BIOS, an unchanged BIOS row, exit 3, a timeout, an unreadable history, a missing row or an unrecognized status) BitLocker stays suspended with a WARNING and resumes itself after the next restart. Staying suspended is the safer mistake: a staged BIOS flashed with BitLocker on can ask for the recovery key. If it is false, BIOS packages are left out. A BIOS package whose reboot type is `RebootForced` is skipped by SU Helper, so after the other updates `Install-LenovoBiosUpdate` stages it with Lenovo's own `winuptp.exe -s` (never `-r`): it reads the package descriptor, downloads the installer from `download.lenovo.com`, checks the SHA-256 and the signatures, suspends BitLocker for one restart and records `LenovoBiosStaged.json`. The update completes when the user restarts, not shuts down. Exit codes 0, 14 and 3010 mean staged, 1 and 2 are staged but unconfirmed, 13 defers and 3 to 11 fail and resume BitLocker. `WINUPTP.log` is copied to the log folder. Lenovo's own logs are copied in every case, named `<PC>-Lenovo-<component>-<file>.log`.
-- exit codes handled: `0` is accepted; `2` means SU Helper is busy, so the run is deferred (`$lenovoBusyExitCode`); `1` (parameter error, `$lenovoParameterErrorExitCode`) and `3` throw.
-- the result is judged from the `root\Lenovo` WMI update history (`Get-LenovoUpdateHistory`), read before and after the run. A restart status sets `$script:vendorRestartRequired`. A failed row makes the function throw `Lenovo update failed for: ...`. The main block catches that only to run `Test-PendingRestart` (so the restart marker is still written for packages that succeeded), then rethrows.
-- **Not yet verified on real hardware (plan Task 9).** The main branch must not be deployed to Lenovo machines until that check is done.
+- `Invoke-LenovoUpdate` runs SU Helper twice: `-autoupdate -scanonly`, then `-autoupdate -reboottype 0,3,5 -noreboot`. Reboot types 1 and 4 are never passed, so SU Helper never restarts the computer.
+  - **Session wait.** SU Helper returns within seconds and the add-in goes on working. After each call, `Wait-LenovoUpdateSession` polls the add-in's log (`LenovoSystemUpdateAddin` under the Lenovo log folder) until the end line `SystemUpdate_DoAutoUpdate auto update end!` appears. The limits are 5 minutes for the start line, 30 minutes for a scan and 120 minutes for an update. On a timeout the run is deferred (`$script:retryNeeded`) and no results are read. This log is not a documented Lenovo interface.
+  - **Packages.** After the scan, `Get-LenovoPendingUpdate` reads `UpdateTaskList.xml` (package type and reboot type). The results are read from the `root\Lenovo` WMI history (`Get-LenovoUpdateHistory`), before and after the update. A failed row makes the function throw `Lenovo update failed for: ...`. The main block catches that only to run `Test-PendingRestart`, then rethrows.
+  - **Status values.** After a scan the known values are `Applicable`, `AlreadyInstalled` and `NotApplicable`. The values after an install are not known yet (B6, B19 in `PROBLEMS.txt`), so the script matches several likely patterns.
+  - **Restart rule.** Lenovo's status does not say whether a restart is needed. A changed row needs a restart when its status says so (`Reboot|Restart`), or when it is installed and the package's reboot type in `UpdateTaskList.xml` is not `NoRebootRequired`. Then `$script:vendorRestartRequired` is set.
+  - **BitLocker.** If `$lenovoSuspendBitLockerForBios` is true and a BIOS row is pending, `Suspend-BitLocker -RebootCount 1` runs before the update. If it is false, BIOS packages are left out. The `finally` block resumes BitLocker only when it is certain that no BIOS was staged: the update was declined, SU Helper was busy or gave exit 1, or every pending BIOS row now shows a failure. In every other case BitLocker stays suspended with a WARNING until the next restart. That is the safer mistake, because a staged BIOS flashed with BitLocker on can ask for the recovery key.
+  - **Logs.** Lenovo's own logs are copied in every case, named `<PC>-Lenovo-<component>-<file>.log`.
+- **BIOS step.** SU Helper skips a BIOS package whose reboot type is `RebootForced` (Lenovo's own command for it is `winuptp.exe -r`, which restarts). After the other updates, `Install-LenovoBiosUpdate` stages such a package with `winuptp.exe -s`. The script never uses `-r`.
+  - It reads the package descriptor (as untrusted XML), downloads the installer from `download.lenovo.com`, checks its SHA-256 and its Lenovo signature, extracts it in `LenovoBios\Extracted\` under the locked folder, checks the signature of `winuptp.exe`, suspends BitLocker for one restart and runs `winuptp.exe -s`.
+  - The power gate is checked again right before the step, because the driver session can take up to two hours.
+  - **When it does not stage.** An `Installed`, `AlreadyInstalled` or `NotApplicable` history row for the package stops staging, because `UpdateTaskList.xml` can be left over from an earlier scan. A package whose descriptor does not use `winuptp.exe` is skipped with a WARNING.
+  - **Marker file.** `LenovoBiosStaged.json` records the package and the time. While the computer has not restarted since, the BIOS is not flashed again. A marker from before the last boot is removed and the package is staged again, with a WARNING.
+  - **The user must choose Restart.** The update completes at the next restart. Shut down does not apply it. The log says so.
+  - If the download fails, the step is deferred to the next day and the other updates keep their results. `WINUPTP.log` is copied to the log folder.
+
+  | `winuptp.exe -s` exit code | Meaning | What the script does |
+  |---|---|---|
+  | `0`, `14`, `3010` | Staged | Writes the marker, sets `$script:vendorRestartRequired`. BitLocker stays suspended. |
+  | `1`, `2` | Possibly staged. Lenovo's sources disagree about `1`. | Same, but logs a WARNING. |
+  | `13` | A restart is needed first | Defers to the next day, sets the restart flag, resumes BitLocker. |
+  | `3` to `11` | Rejected | Resumes BitLocker and throws. |
+  | any other code | Unknown | Throws. BitLocker stays suspended. |
+- exit codes handled for SU Helper: `0` is accepted; `2` means SU Helper is busy, so the run is deferred (`$lenovoBusyExitCode`); `1` (parameter error, `$lenovoParameterErrorExitCode`) and `3` throw.
+- **Tested only once, on a real ThinkPad L490 (2026-12-10), with the earlier code.** The fixes after that test were checked only with mocks. The second test on the ThinkPad (Task 7 of the plan) is still open, and the main branch must not be deployed to Lenovo machines before it passes. `PROBLEMS.txt` lists what must be confirmed.
 - BIOS password: Lenovo's tools take no BIOS password. At default BIOS settings none is needed. The script still requires and stores the password for every vendor, but Lenovo never receives it.
 
 ## Conventions
