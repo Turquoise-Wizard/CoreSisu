@@ -296,6 +296,10 @@ function Invoke-NativeProcess {
     .PARAMETER TimeoutMinutes
     How long to wait before the process tree is killed. Defaults to 60.
 
+    .PARAMETER WorkingDirectory
+    The folder the program starts in. When it is not given, the program starts in the caller's
+    current folder, as before.
+
     .EXAMPLE
     Invoke-NativeProcess -FilePath $dcuPath -ArgumentList '/scan -silent' -Description 'Dell update scan'
 
@@ -328,7 +332,12 @@ function Invoke-NativeProcess {
         [Parameter()]
         [ValidateRange(1, 1440)]
         [double]
-        $TimeoutMinutes = 60
+        $TimeoutMinutes = 60,
+
+        [Parameter()]
+        [ValidateNotNullOrEmpty()]
+        [string]
+        $WorkingDirectory
     )
 
     Write-UpdateLog -Level 'INFO' -Message "Starting: $Description"
@@ -338,6 +347,9 @@ function Invoke-NativeProcess {
         PassThru     = $true
         NoNewWindow  = $true
         ErrorAction  = 'Stop'
+    }
+    if ($PSBoundParameters.ContainsKey('WorkingDirectory')) {
+        $startProcessParameters['WorkingDirectory'] = $WorkingDirectory
     }
     $process = Start-Process @startProcessParameters
     # Cache the handle so ExitCode stays readable after the process exits.
@@ -2252,6 +2264,7 @@ function Install-LenovoBiosUpdate {
                 $lenovoBiosRestartFirstExitCode + $lenovoBiosRejectedExitCodes
             )
             TimeoutMinutes   = 60
+            WorkingDirectory = $extractedPath
         }
         $stageExitCode = Invoke-NativeProcess @stageParameters
 
@@ -2410,19 +2423,33 @@ function Invoke-LenovoUpdate {
             $pendingUpdates | Where-Object { $_.RebootType -eq $lenovoForcedRestartType } |
                 ForEach-Object { $_.PackageID }
         )
-        # SU Helper skips these; Install-LenovoBiosUpdate stages them after the other updates.
-        $biosToStage = @()
-        if ($lenovoSuspendBitLockerForBios) {
-            $biosToStage = @(
-                $pendingUpdates | Where-Object {
-                    $_.PackageType -eq 'Bios' -and $_.RebootType -eq $lenovoForcedRestartType
-                }
-            )
-        }
-        $biosToStageIds = @($biosToStage | ForEach-Object { $_.PackageID })
 
         # The scan adds the available packages to the history; this snapshot is the diff baseline.
         $baseline = @(Get-LenovoUpdateHistory)
+
+        # SU Helper skips these; Install-LenovoBiosUpdate stages them after the other updates. The list can
+        # be left over from an earlier scan, so a package that the history shows as installed is left out.
+        $biosToStage = @()
+        if ($lenovoSuspendBitLockerForBios) {
+            foreach ($candidate in @($pendingUpdates | Where-Object {
+                        $_.PackageType -eq 'Bios' -and $_.RebootType -eq $lenovoForcedRestartType
+                    })) {
+                $candidateRow = $baseline | Where-Object { [string]$_.PackageID -eq $candidate.PackageID } |
+                    Select-Object -First 1
+                if ($null -ne $candidateRow -and
+                    ([string]$candidateRow.Status -match $lenovoInstalledStatusPattern -or
+                    [string]$candidateRow.Status -eq $lenovoNotApplicableStatus)) {
+                    Write-UpdateLog -Level 'INFO' -Message (
+                        "Lenovo BIOS package $($candidate.PackageID) is not staged: its status is " +
+                        "$($candidateRow.Status)"
+                    )
+                }
+                else {
+                    $biosToStage += $candidate
+                }
+            }
+        }
+        $biosToStageIds = @($biosToStage | ForEach-Object { $_.PackageID })
         if ($lenovoSuspendBitLockerForBios) {
             $biosPending = @(
                 $baseline | Where-Object {
@@ -2552,17 +2579,32 @@ function Invoke-LenovoUpdate {
             }
         }
 
+        $stagingErrors = @()
         foreach ($biosPackage in $biosToStage) {
             # The outcome is unknown until Install-LenovoBiosUpdate has finished, so BitLocker stays
             # suspended even when an SU Helper BIOS row failed.
             $noBiosStaged = $false
-            Install-LenovoBiosUpdate -Package $biosPackage
+            try {
+                Install-LenovoBiosUpdate -Package $biosPackage
+            }
+            catch {
+                $errorRecord = $_
+                $stagingErrors += $errorRecord.Exception.Message
+                Write-UpdateLog -Level 'WARNING' -Message (
+                    "Lenovo BIOS package $($biosPackage.PackageID) was not staged: " +
+                    $errorRecord.Exception.Message
+                )
+            }
         }
 
         $failedRows = @($changedRows | Where-Object { [string]$_.Status -match $lenovoFailedStatusPattern })
+        $failureMessages = @($stagingErrors)
         if ($failedRows.Count -gt 0) {
             $failedIds = ($failedRows | ForEach-Object { $_.PackageID }) -join ', '
-            throw "Lenovo update failed for: $failedIds"
+            $failureMessages += "Lenovo update failed for: $failedIds"
+        }
+        if ($failureMessages.Count -gt 0) {
+            throw ($failureMessages -join '; ')
         }
     }
     finally {

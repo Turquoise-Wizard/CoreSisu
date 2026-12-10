@@ -128,7 +128,8 @@ Describe 'Install-LenovoBiosUpdate' {
             $SignerPattern -eq 'Lenovo'
         }
         Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 1 -Exactly -ParameterFilter {
-            $FilePath -like '*winuptp.exe' -and $ArgumentList -ceq '-s' -and $TimeoutMinutes -eq 60
+            $FilePath -like '*winuptp.exe' -and $ArgumentList -ceq '-s' -and $TimeoutMinutes -eq 60 -and
+            $WorkingDirectory -eq (Join-Path -Path $lenovoBiosFolderPath -ChildPath 'Extracted')
         }
         (Get-Content -LiteralPath $lenovoBiosMarkerPath -Raw | ConvertFrom-Json).PackageID |
             Should -Be 'r0zuj32w'

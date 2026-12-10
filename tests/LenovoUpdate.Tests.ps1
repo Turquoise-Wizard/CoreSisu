@@ -473,6 +473,49 @@ Describe 'Invoke-LenovoUpdate' {
             Get-Content -LiteralPath $logPath -Raw | Should -Not -Match 'was not installed'
         }
 
+        It 'does not stage a BIOS that is <_>' -ForEach @('AlreadyInstalled', 'InstallSuccess', 'NotApplicable') {
+            $script:historyScan = @(
+                New-FakeUpdateRow -PackageID 'r0zuj32w' -Status $_ -Title 'BIOS 1.3'
+            )
+            $script:historyAfter = $script:historyScan
+            Invoke-LenovoUpdate
+            Should -Invoke -CommandName 'Install-LenovoBiosUpdate' -Times 0 -Exactly
+            Get-Content -LiteralPath $logPath -Raw | Should -Match 'INFO.*r0zuj32w.*not staged'
+        }
+
+        It 'stages a BIOS that has no history row' {
+            $script:historyScan = @()
+            $script:historyAfter = @()
+            Invoke-LenovoUpdate
+            Should -Invoke -CommandName 'Install-LenovoBiosUpdate' -Times 1 -Exactly
+        }
+
+        It 'reports a staging error together with the failed packages' {
+            $script:historyScan = @(
+                New-FakeUpdateRow -PackageID 'bad' -Status 'Available'
+                New-FakeUpdateRow -PackageID 'r0zuj32w' -Status 'Applicable' -Title 'BIOS 1.3'
+            )
+            $script:historyAfter = @(
+                New-FakeUpdateRow -PackageID 'bad' -Status 'Failed'
+                New-FakeUpdateRow -PackageID 'r0zuj32w' -Status 'Applicable' -Title 'BIOS 1.3'
+            )
+            Mock -CommandName 'Install-LenovoBiosUpdate' -MockWith { throw 'staging broke' }
+            $thrown = $null
+            try { Invoke-LenovoUpdate } catch { $thrown = $_.Exception.Message }
+            $thrown | Should -Match 'staging broke'
+            $thrown | Should -Match 'Lenovo update failed for: bad'
+            Get-Content -LiteralPath $logPath -Raw | Should -Match 'WARNING.*staging broke'
+            Should -Invoke -CommandName 'Resume-BitLocker' -Times 0 -Exactly
+        }
+
+        It 'throws the staging error alone when no driver failed' {
+            Mock -CommandName 'Install-LenovoBiosUpdate' -MockWith { throw 'staging broke' }
+            $thrown = $null
+            try { Invoke-LenovoUpdate } catch { $thrown = $_.Exception.Message }
+            $thrown | Should -Match 'staging broke'
+            $thrown | Should -Not -Match 'failed for'
+        }
+
         It 'keeps BitLocker suspended when a BIOS is staged after another BIOS row failed' {
             $script:historyScan = @(
                 New-FakeUpdateRow -PackageID 'other' -Status 'Available' -Title 'BIOS 1.2'
