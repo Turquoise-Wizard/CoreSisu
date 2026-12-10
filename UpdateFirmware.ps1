@@ -2,7 +2,7 @@
 <#
 .SYNOPSIS
     Installs the vendor update tool (Dell Command | Update, HP Image Assistant or Lenovo Commercial
-    Vantage Lite with SU Helper) and applies all available updates (BIOS, firmware, drivers) silently,
+    Vantage with SU Helper) and applies all available updates (BIOS, firmware, drivers) silently,
     WITHOUT restarting the computer.
 
 .DESCRIPTION
@@ -71,8 +71,8 @@ $dellInstallerName = 'Dell_Command_Update_5.7.2.EXE'
 $hpInstallerName = 'HP_Image-Assistant_5.3.4.exe'
 $lenovoPackageFolderName = 'LenovoCommercialVantage'
 $lenovoInstallerName = 'VantageInstaller.exe'
-# Lite = the Vantage service and add-ins without the Vantage app; SuHelper = the SU Helper command line tool.
-$lenovoInstallArguments = 'Install -Lite -SuHelper'
+# ThinInstaller = the Vantage service, add-ins and SU Helper without the Vantage app.
+$lenovoInstallArguments = 'Install -ThinInstaller'
 $lenovoSuHelperSetupRelativePath = 'SystemUpdate\SuHelperSetup.exe'
 $lenovoAppxNames = @(
     'E046963F.LenovoCompanion'
@@ -1470,23 +1470,23 @@ function Remove-LenovoVantageApp {
 }
 
 
-function Install-LenovoVantageLite {
+function Install-LenovoThinInstaller {
     <#
     .SYNOPSIS
-    Installs Lenovo Commercial Vantage Lite and SU Helper.
+    Installs the Lenovo Commercial Vantage service, add-ins and SU Helper without the Vantage app.
 
     .DESCRIPTION
     Does nothing when SU Helper and the Vantage service are already present. Otherwise it verifies the
     signatures of the installer and SuHelperSetup.exe in the package folder, runs the installer with
-    $lenovoInstallArguments ('Install -Lite -SuHelper': the Vantage service and add-ins without the Vantage
-    app, plus SU Helper), waits for the Lenovo.Vantage.InstallerHelper process to finish (30 minutes at
+    $lenovoInstallArguments ('Install -ThinInstaller': the Vantage service, add-ins and SU Helper without the
+    Vantage app), waits for the Lenovo.Vantage.InstallerHelper process to finish (30 minutes at
     most), checks that SU Helper exists and starts the Vantage service if it is not running.
-    The installer refuses to install Lite over a standard Vantage; Remove-LenovoVantageApp runs
+    The installer refuses to install over a standard Vantage; Remove-LenovoVantageApp runs
     'Uninstall -Vantage' before this when it removed a Vantage app or SU Helper is missing.
     Logs nothing when there is nothing to install.
 
     .EXAMPLE
-    Install-LenovoVantageLite
+    Install-LenovoThinInstaller
 
     .OUTPUTS
     None
@@ -1506,17 +1506,17 @@ function Install-LenovoVantageLite {
     Test-InstallerSignature -Path $installerPath -SignerPattern 'Lenovo'
     Test-InstallerSignature -Path $suHelperSetupPath -SignerPattern 'Lenovo'
 
-    if (-not $PSCmdlet.ShouldProcess($installerPath, 'Install Lenovo Commercial Vantage Lite and SU Helper')) {
+    if (-not $PSCmdlet.ShouldProcess($installerPath, 'Install the Lenovo Vantage service and SU Helper')) {
         return
     }
 
     Write-UpdateLog -Level 'INFO' -Message (
-        "Installing Lenovo Commercial Vantage Lite and SU Helper ($lenovoInstallArguments)"
+        "Installing the Lenovo Vantage service and SU Helper ($lenovoInstallArguments)"
     )
     $installParameters = @{
         FilePath       = $installerPath
         ArgumentList   = $lenovoInstallArguments
-        Description    = 'Lenovo Commercial Vantage Lite and SU Helper installation'
+        Description    = 'Lenovo Vantage service and SU Helper installation'
         TimeoutMinutes = 30
     }
     Invoke-NativeProcess @installParameters | Out-Null
@@ -1557,7 +1557,7 @@ function Set-LenovoVantageConfiguration {
     Disables the System Update add-in's weekly, monthly and run-once auto-update tasks under
     $lenovoScheduledTaskPath so that only this script applies updates. A task that does not exist is logged
     and skipped, and a task that is already disabled is left alone. Running it again gives the same state.
-    Call it after Install-LenovoVantageLite, because the add-in creates the tasks.
+    Call it after Install-LenovoThinInstaller, because the add-in creates the tasks.
 
     .EXAMPLE
     Set-LenovoVantageConfiguration
@@ -1597,7 +1597,7 @@ function Enable-LenovoVantageLogging {
     .DESCRIPTION
     Sets LenovoVantageShell and AllLogs to Trace under the Vantage service FileLogger key, creating the key
     if needed (Lenovo's documented way to enable logging, which is off by default). The logs are written
-    under $lenovoLogSourcePath, one subfolder per component. Call it before Install-LenovoVantageLite so the
+    under $lenovoLogSourcePath, one subfolder per component. Call it before Install-LenovoThinInstaller so the
     service starts with logging on. Running it again gives the same state.
 
     .EXAMPLE
@@ -2282,7 +2282,7 @@ try {
             )
         }
 
-        Install-LenovoVantageLite
+        Install-LenovoThinInstaller
 
         # Best effort: a failure here must not stop the updates themselves.
         try {

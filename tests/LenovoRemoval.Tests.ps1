@@ -80,7 +80,7 @@ Describe 'Remove-LenovoVantageApp' {
         }
     }
 
-    It 'does not run Uninstall -Vantage when only the Lite and SU Helper install is present' {
+    It 'does not run Uninstall -Vantage when only the ThinInstaller install is present' {
         Set-Content -LiteralPath $suHelperPath -Value 'x'
         $script:fakeService = [PSCustomObject]@{ Name = 'LenovoVantageService' }
         Remove-LenovoVantageApp | Should -BeFalse

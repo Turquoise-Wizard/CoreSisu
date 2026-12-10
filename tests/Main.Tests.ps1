@@ -102,7 +102,7 @@ Describe 'Main block wiring' {
     Context 'Lenovo branch' {
         It 'calls the logging, install, configuration and update functions in order' {
             $loggingOffset = Get-FirstOffset -Ast $lenovoBody -Name 'Enable-LenovoVantageLogging'
-            $installOffset = Get-FirstOffset -Ast $lenovoBody -Name 'Install-LenovoVantageLite'
+            $installOffset = Get-FirstOffset -Ast $lenovoBody -Name 'Install-LenovoThinInstaller'
             $configOffset = Get-FirstOffset -Ast $lenovoBody -Name 'Set-LenovoVantageConfiguration'
             $updateOffset = Get-FirstOffset -Ast $lenovoBody -Name 'Invoke-LenovoUpdate'
             $loggingOffset | Should -BeGreaterThan -1
@@ -111,8 +111,8 @@ Describe 'Main block wiring' {
             $updateOffset | Should -BeGreaterThan $configOffset
         }
 
-        It 'does not wrap the Lite install in a try statement' {
-            $installCall = (Get-CommandAst -Ast $lenovoBody -Name 'Install-LenovoVantageLite')[0]
+        It 'does not wrap the ThinInstaller install in a try statement' {
+            $installCall = (Get-CommandAst -Ast $lenovoBody -Name 'Install-LenovoThinInstaller')[0]
             $parent = $installCall.Parent
             $insideTry = $false
             while ($parent -and $parent -ne $lenovoBody) {
