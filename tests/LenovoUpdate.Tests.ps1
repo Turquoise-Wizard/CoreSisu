@@ -15,6 +15,44 @@ BeforeAll {
         }
     }
 
+    function Write-TestTaskList {
+        # Writes a UTF-16 UpdateTaskList.xml with the element names and their order of a real file.
+        param(
+            [string]$Path,
+            [hashtable[]]$Package = @(),
+            [string]$RootName = 'UpateTaskListInfo',
+            [switch]$WithoutResult
+        )
+        $fieldName = 'PackageID', 'CoreqPackageID', 'PackageName', 'PackageDesc', 'PackageVersion',
+        'CurrentInstalledVersion', 'PackageReleaseDate', 'PackageVendor', 'PackageType', 'PackageSeverity',
+        'PackageRebootType', 'PackageSize', 'DiskSpaceRequired', 'PackageTips', 'ReadmeUrl', 'LicenseUrl',
+        'Crc', 'PackageDescPath', 'category'
+        $builder = [System.Text.StringBuilder]::new()
+        [void]$builder.AppendLine('<?xml version="1.0" encoding="utf-16"?>')
+        [void]$builder.AppendLine(
+            "<$RootName xmlns:xsi=`"http://www.w3.org/2001/XMLSchema-instance`" Stage=`"idle`">"
+        )
+        if (-not $WithoutResult) {
+            [void]$builder.AppendLine('  <CheckForUpdatesResult>')
+            [void]$builder.AppendLine('    <Status>Success</Status>')
+            [void]$builder.AppendLine('    <UpdateList>')
+            foreach ($item in $Package) {
+                [void]$builder.AppendLine('      <UpdateInformation>')
+                foreach ($name in $fieldName) {
+                    $value = ''
+                    if ($item.ContainsKey($name)) { $value = [string]$item[$name] }
+                    [void]$builder.AppendLine("        <$name>$value</$name>")
+                }
+                [void]$builder.AppendLine('      </UpdateInformation>')
+            }
+            [void]$builder.AppendLine('    </UpdateList>')
+            [void]$builder.AppendLine('  </CheckForUpdatesResult>')
+        }
+        [void]$builder.AppendLine('  <CachedInstallPercent>0</CachedInstallPercent>')
+        [void]$builder.AppendLine("</$RootName>")
+        [System.IO.File]::WriteAllText($Path, $builder.ToString(), [System.Text.Encoding]::Unicode)
+    }
+
     function New-FakeUpdateRow {
         param([string]$PackageID, [string]$Status, [string]$Title = "Package $PackageID")
         [PSCustomObject]@{
@@ -37,32 +75,19 @@ Describe 'Get-LenovoPendingUpdate' {
     }
 
     It 'returns the applicable packages from UpdateTaskList.xml' {
-        $xmlText = @'
-<?xml version="1.0" encoding="utf-16"?>
-<CheckForUpdatesResult>
-  <UpdateList>
-    <UpdateInformation>
-      <PackageID>drv1</PackageID>
-      <PackageType>Driver</PackageType>
-      <PackageRebootType>NoRebootRequired</PackageRebootType>
-      <PackageDesc>Test driver</PackageDesc>
-      <PackageVersion>2.0</PackageVersion>
-      <ReadmeUrl>https://example.invalid/drv1.txt</ReadmeUrl>
-      <PackageDescPath>C:\Fake\drv1.xml</PackageDescPath>
-    </UpdateInformation>
-    <UpdateInformation>
-      <PackageID>r0zuj32w</PackageID>
-      <PackageType>Bios</PackageType>
-      <PackageRebootType>RebootForced</PackageRebootType>
-      <PackageDesc>BIOS Update</PackageDesc>
-      <PackageVersion>1.38</PackageVersion>
-      <ReadmeUrl>https://example.invalid/bios.txt</ReadmeUrl>
-      <PackageDescPath>C:\Fake\bios.xml</PackageDescPath>
-    </UpdateInformation>
-  </UpdateList>
-</CheckForUpdatesResult>
-'@
-        [System.IO.File]::WriteAllText($listPath, $xmlText, [System.Text.Encoding]::Unicode)
+        $packageList = @(
+            @{
+                PackageID = 'drv1'; PackageType = 'Driver'; PackageRebootType = 'NoRebootRequired'
+                PackageDesc = 'Test driver'; PackageVersion = '2.0'
+                ReadmeUrl = 'https://example.invalid/drv1.txt'; PackageDescPath = 'C:\Fake\drv1.xml'
+            }
+            @{
+                PackageID = 'r0zuj32w'; PackageType = 'Bios'; PackageRebootType = 'RebootForced'
+                PackageDesc = 'BIOS Update'; PackageVersion = '1.38'
+                ReadmeUrl = 'https://example.invalid/bios.txt'; PackageDescPath = 'C:\Fake\bios.xml'
+            }
+        )
+        Write-TestTaskList -Path $listPath -Package $packageList
         $result = @(Get-LenovoPendingUpdate)
         $result.Count | Should -Be 2
         $result[0].PackageID | Should -Be 'drv1'
@@ -78,15 +103,39 @@ Describe 'Get-LenovoPendingUpdate' {
         $result[1].Version | Should -Be '1.38'
     }
 
+    It 'logs how many packages it read' {
+        Write-TestTaskList -Path $listPath -Package @(@{ PackageID = 'a' }, @{ PackageID = 'b' })
+        @(Get-LenovoPendingUpdate).Count | Should -Be 2
+        Get-Content -LiteralPath $logPath -Raw | Should -Match 'INFO.*read 2 pending Lenovo package'
+    }
+
     It 'returns nothing when the file does not exist' {
         $result = @(Get-LenovoPendingUpdate)
         $result.Count | Should -Be 0
     }
 
     It 'throws when the file is damaged' {
-        $damagedText = '<CheckForUpdatesResult><UpdateList>'
+        $damagedText = '<UpateTaskListInfo><CheckForUpdatesResult>'
         [System.IO.File]::WriteAllText($listPath, $damagedText, [System.Text.Encoding]::Unicode)
         { Get-LenovoPendingUpdate } | Should -Throw
+    }
+
+    It 'throws when the root element has another name, so a changed format is not "nothing pending"' {
+        Write-TestTaskList -Path $listPath -Package @(@{ PackageID = 'a' }) -RootName 'CheckForUpdatesResult'
+        { Get-LenovoPendingUpdate } | Should -Throw -ExpectedMessage '*UpateTaskListInfo*'
+    }
+
+    It 'warns and returns nothing when the list has no CheckForUpdatesResult' {
+        Write-TestTaskList -Path $listPath -WithoutResult
+        @(Get-LenovoPendingUpdate).Count | Should -Be 0
+        Get-Content -LiteralPath $logPath -Raw | Should -Match 'WARNING.*no CheckForUpdatesResult'
+    }
+
+    It 'returns nothing without a warning when the list holds no package' {
+        Write-TestTaskList -Path $listPath -Package @()
+        @(Get-LenovoPendingUpdate).Count | Should -Be 0
+        Get-Content -LiteralPath $logPath -Raw | Should -Not -Match 'WARNING'
+        Get-Content -LiteralPath $logPath -Raw | Should -Match 'INFO.*read 0 pending Lenovo package'
     }
 }
 
@@ -119,10 +168,10 @@ Describe 'Invoke-LenovoUpdate' {
         Mock -CommandName 'Get-CimInstance' -MockWith {
             $script:instanceClassName = $ClassName
             $script:historyCalls++
-            # Calls: before, after the scan, after the update.
-            $afterCall = 3
+            # Calls: after the scan, after the update.
+            $afterCall = 2
             if ($script:historyCalls -ge $afterCall) { return $script:historyAfter }
-            if ($script:historyCalls -eq 2 -and $null -ne $script:historyScan) { return $script:historyScan }
+            if ($null -ne $script:historyScan) { return $script:historyScan }
             return $script:historyBefore
         }
         Mock -CommandName 'Invoke-NativeProcess' -MockWith {
@@ -140,6 +189,17 @@ Describe 'Invoke-LenovoUpdate' {
         Mock -CommandName 'Get-LenovoPendingUpdate' -MockWith { $script:pendingUpdates }
         Mock -CommandName 'Install-LenovoBiosUpdate' -MockWith { }
     }
+    It 'lets a throw from Get-LenovoPendingUpdate through before BitLocker or the update is touched' {
+        Mock -CommandName 'Get-LenovoPendingUpdate' -MockWith { throw 'format changed' }
+        $script:historyScan = @(New-FakeUpdateRow -PackageID 'bios' -Status 'Available' -Title 'BIOS 1.2')
+        { Invoke-LenovoUpdate } | Should -Throw -ExpectedMessage '*format changed*'
+        Should -Invoke -CommandName 'Suspend-BitLocker' -Times 0 -Exactly
+        Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 0 -Exactly -ParameterFilter {
+            $ArgumentList -notmatch 'scanonly'
+        }
+        Should -Invoke -CommandName 'Set-LenovoVantageConfiguration' -Times 1 -Exactly
+    }
+
     It 'calls SU Helper with -autoupdate -reboottype 0,3,5 -noreboot' {
         Invoke-LenovoUpdate
         Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 1 -Exactly -ParameterFilter {
@@ -161,7 +221,7 @@ Describe 'Invoke-LenovoUpdate' {
         $script:updateExitCode = 2
         Invoke-LenovoUpdate
         $script:retryNeeded | Should -BeTrue
-        $script:historyCalls | Should -Be 2
+        $script:historyCalls | Should -Be 1
     }
 
     It 'defers without updating or suspending BitLocker when the scan reports busy' {
@@ -291,7 +351,7 @@ Describe 'Invoke-LenovoUpdate' {
         }
         Invoke-LenovoUpdate
         $script:retryNeeded | Should -BeTrue
-        $script:historyCalls | Should -Be 2
+        $script:historyCalls | Should -Be 1
         Should -Invoke -CommandName 'Suspend-BitLocker' -Times 1 -Exactly
         Should -Invoke -CommandName 'Resume-BitLocker' -Times 0 -Exactly
     }
@@ -322,7 +382,61 @@ Describe 'Invoke-LenovoUpdate' {
         { Invoke-LenovoUpdate } | Should -Not -Throw
         $script:retryNeeded | Should -BeFalse
         $script:vendorRestartRequired | Should -BeFalse
-        Get-Content -LiteralPath $logPath -Raw | Should -Match "WARNING.*'Package skip' was not installed"
+        Get-Content -LiteralPath $logPath -Raw |
+            Should -Match "WARNING.*'Package skip' was not installed \(reason unknown\)"
+    }
+
+    It 'warns and retries when an installable package of type <_> is still Applicable' -ForEach @(
+        'NoRebootRequired', 'RebootRequested', 'RebootDelayed'
+    ) {
+        $script:pendingUpdates = @(New-FakePendingUpdate -PackageID 'a' -RebootType $_)
+        $script:historyScan = @(New-FakeUpdateRow -PackageID 'a' -Status 'Applicable')
+        $script:historyAfter = $script:historyScan
+        { Invoke-LenovoUpdate } | Should -Not -Throw
+        $script:retryNeeded | Should -BeTrue
+        $expectedText = "WARNING.*Lenovo package a 'Package a' was not installed: it is still Applicable " +
+            'after the update session; it is retried later'
+        Get-Content -LiteralPath $logPath -Raw | Should -Match $expectedText
+    }
+
+    It 'does not retry a package whose reboot type SU Helper is not told to install' {
+        $script:pendingUpdates = @(New-FakePendingUpdate -PackageID 'a' -RebootType 'RebootPowerOff')
+        $script:historyScan = @(New-FakeUpdateRow -PackageID 'a' -Status 'Applicable')
+        $script:historyAfter = $script:historyScan
+        { Invoke-LenovoUpdate } | Should -Not -Throw
+        $script:retryNeeded | Should -BeFalse
+        Get-Content -LiteralPath $logPath -Raw | Should -Match 'WARNING.*was not installed.*skipped by design'
+    }
+
+    It 'does not retry a forced-restart package' {
+        $script:pendingUpdates = @(
+            New-FakePendingUpdate -PackageID 'a' -PackageType 'FirmWare' -RebootType 'RebootForced'
+        )
+        $script:historyScan = @(New-FakeUpdateRow -PackageID 'a' -Status 'Applicable')
+        $script:historyAfter = $script:historyScan
+        Invoke-LenovoUpdate
+        $script:retryNeeded | Should -BeFalse
+    }
+
+    It 'does not retry a BIOS that is left out on purpose because BIOS updates are switched off' {
+        $lenovoSuspendBitLockerForBios = $false
+        $script:pendingUpdates = @(
+            New-FakePendingUpdate -PackageID 'bios' -PackageType 'Bios' -RebootType 'RebootRequested'
+        )
+        $script:historyScan = @(New-FakeUpdateRow -PackageID 'bios' -Status 'Applicable' -Title 'BIOS 1.2')
+        $script:historyAfter = $script:historyScan
+        { Invoke-LenovoUpdate } | Should -Not -Throw
+        $script:retryNeeded | Should -BeFalse
+        Get-Content -LiteralPath $logPath -Raw |
+            Should -Match 'WARNING.*was not installed.*BIOS updates are switched off'
+    }
+
+    It 'warns and retries when the history has no rows after the update' {
+        $script:historyScan = @(New-FakeUpdateRow -PackageID 'a' -Status 'Applicable')
+        $script:historyAfter = @()
+        { Invoke-LenovoUpdate } | Should -Not -Throw
+        $script:retryNeeded | Should -BeTrue
+        Get-Content -LiteralPath $logPath -Raw | Should -Match 'WARNING.*no rows.*update session'
     }
 
     It 'does not warn about <_>' -ForEach @('AlreadyInstalled', 'NotApplicable') {
@@ -532,7 +646,8 @@ Describe 'Invoke-LenovoUpdate' {
         }
     }
 
-    Context 'BitLocker resume when no BIOS update is staged' {        BeforeEach {
+    Context 'BitLocker resume when no BIOS update is staged' {
+        BeforeEach {
             $script:historyBefore = @()
             $script:historyScan = @(New-FakeUpdateRow -PackageID 'bios' -Status 'Available' -Title 'BIOS 1.2')
         }
@@ -606,9 +721,8 @@ Describe 'Invoke-LenovoUpdate' {
         It 'stays suspended when the history cannot be read after the update' {
             Mock -CommandName 'Get-CimInstance' -MockWith {
                 $script:historyCalls++
-                if ($script:historyCalls -ge 3) { throw 'WMI read failed' }
-                if ($script:historyCalls -eq 2) { return $script:historyScan }
-                return $script:historyBefore
+                if ($script:historyCalls -ge 2) { throw 'WMI read failed' }
+                return $script:historyScan
             }
             { Invoke-LenovoUpdate } | Should -Throw -ExpectedMessage '*WMI read failed*'
             Should -Invoke -CommandName 'Resume-BitLocker' -Times 0 -Exactly
@@ -681,6 +795,65 @@ Describe 'Invoke-LenovoUpdate' {
         Invoke-LenovoUpdate
         Test-Path -LiteralPath (Join-Path -Path $logFolderPath -ChildPath "$computerName-Lenovo-v.log") |
             Should -BeTrue
+    }
+}
+
+Describe 'Invoke-LenovoUpdate with the real update list' {
+    BeforeEach {
+        $testRootPath = Join-Path -Path 'TestDrive:' -ChildPath ([guid]::NewGuid().ToString())
+        New-Item -ItemType 'Directory' -Path $testRootPath | Out-Null
+        $testRootPath = (Resolve-Path -LiteralPath $testRootPath).ProviderPath
+        $logPath = Join-Path -Path $testRootPath -ChildPath 'test.log'
+        $logFolderPath = $testRootPath
+        $lenovoLogSourcePath = Join-Path -Path $testRootPath -ChildPath 'VantageLogs'
+        $lenovoSessionPath = Join-Path -Path $testRootPath -ChildPath 'session'
+        New-Item -ItemType 'Directory' -Path $lenovoSessionPath | Out-Null
+        $suHelperPath = 'C:\Fake\suhelper.exe'
+        $script:retryNeeded = $false
+        $script:vendorRestartRequired = $false
+        $script:historyCalls = 0
+        $listPath = Join-Path -Path $lenovoSessionPath -ChildPath 'UpdateTaskList.xml'
+        $packageList = @(
+            @{ PackageID = 'drv1'; PackageType = 'Driver'; PackageRebootType = 'RebootRequested' }
+            @{
+                PackageID = 'r0zuj32w'; PackageType = 'Bios'; PackageRebootType = 'RebootForced'
+                PackageDesc = 'BIOS Update'
+            }
+        )
+        Write-TestTaskList -Path $listPath -Package $packageList
+
+        Mock -CommandName 'Get-CimClass' -MockWith { }
+        Mock -CommandName 'Get-CimInstance' -MockWith {
+            $script:historyCalls++
+            if ($script:historyCalls -eq 1) {
+                return @(
+                    New-FakeUpdateRow -PackageID 'drv1' -Status 'Applicable'
+                    New-FakeUpdateRow -PackageID 'r0zuj32w' -Status 'Applicable' -Title 'BIOS 1.3'
+                )
+            }
+            @(
+                New-FakeUpdateRow -PackageID 'drv1' -Status 'InstallSuccess'
+                New-FakeUpdateRow -PackageID 'r0zuj32w' -Status 'Applicable' -Title 'BIOS 1.3'
+            )
+        }
+        Mock -CommandName 'Invoke-NativeProcess' -MockWith { 0 }
+        Mock -CommandName 'Get-BitLockerVolume' -MockWith { [PSCustomObject]@{ ProtectionStatus = 'On' } }
+        Mock -CommandName 'Suspend-BitLocker' -MockWith { }
+        Mock -CommandName 'Resume-BitLocker' -MockWith { }
+        Mock -CommandName 'Get-LenovoSessionLogOffset' -MockWith { @{} }
+        Mock -CommandName 'Wait-LenovoUpdateSession' -MockWith { $true }
+        Mock -CommandName 'Set-LenovoVantageConfiguration' -MockWith { }
+        Mock -CommandName 'Install-LenovoBiosUpdate' -MockWith { }
+    }
+
+    It 'stages the forced-restart BIOS from the list file and reports the driver restart' {
+        Invoke-LenovoUpdate
+        Should -Invoke -CommandName 'Install-LenovoBiosUpdate' -Times 1 -Exactly -ParameterFilter {
+            $Package.PackageID -eq 'r0zuj32w' -and $Package.PackageType -eq 'Bios'
+        }
+        Should -Invoke -CommandName 'Suspend-BitLocker' -Times 0 -Exactly
+        $script:vendorRestartRequired | Should -BeTrue
+        $script:retryNeeded | Should -BeFalse
     }
 }
 

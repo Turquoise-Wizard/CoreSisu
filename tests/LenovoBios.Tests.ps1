@@ -80,6 +80,7 @@ Describe 'Install-LenovoBiosUpdate' {
         $logFolderPath = $testRootPath
         $computerName = 'TESTPC'
         $permanentFolderPath = $testRootPath
+        $lenovoSessionPath = $testRootPath
         $lenovoBiosFolderPath = Join-Path -Path $testRootPath -ChildPath 'LenovoBios'
         $lenovoBiosMarkerPath = Join-Path -Path $testRootPath -ChildPath 'LenovoBiosStaged.json'
         $script:retryNeeded = $false
@@ -98,14 +99,15 @@ Describe 'Install-LenovoBiosUpdate' {
         Mock -CommandName 'Invoke-NativeProcess' -MockWith {
             if ($FilePath -like '*winuptp.exe') {
                 $script:callOrder.Add('winuptp')
+                $script:markerExistedAtFlash = Test-Path -LiteralPath $lenovoBiosMarkerPath
                 if ($script:winuptpThrows) { throw 'winuptp timed out' }
                 return $script:winuptpExitCode
             }
             $script:callOrder.Add('extract')
             $null = $ArgumentList -match '/DIR="([^"]+)"'
             New-Item -ItemType 'Directory' -Path $Matches[1] -Force | Out-Null
-            Set-Content -LiteralPath (Join-Path -Path $Matches[1] -ChildPath 'winuptp.exe') -Value 'x'
-            Set-Content -LiteralPath (Join-Path -Path $Matches[1] -ChildPath 'WINUPTP.log') -Value 'log'
+            [System.IO.File]::WriteAllText((Join-Path -Path $Matches[1] -ChildPath 'winuptp.exe'), 'x')
+            [System.IO.File]::WriteAllText((Join-Path -Path $Matches[1] -ChildPath 'WINUPTP.log'), 'log')
             return 0
         }
         Mock -CommandName 'Test-InstallerSignature' -MockWith { }
@@ -192,6 +194,7 @@ Describe 'Install-LenovoBiosUpdate' {
         $script:winuptpExitCode = 8
         { Install-LenovoBiosUpdate -Package $package } |
             Should -Throw -ExpectedMessage '*r0zuj32w failed with exit code 8*'
+        $script:vendorRestartRequired | Should -BeFalse
         Should -Invoke -CommandName 'Resume-BitLocker' -Times 1 -Exactly
         Test-Path -LiteralPath $lenovoBiosMarkerPath | Should -BeFalse
     }
@@ -209,6 +212,80 @@ Describe 'Install-LenovoBiosUpdate' {
         { Install-LenovoBiosUpdate -Package $package } | Should -Throw -ExpectedMessage '*winuptp timed out*'
         Should -Invoke -CommandName 'Resume-BitLocker' -Times 0 -Exactly
         Get-Content -LiteralPath $logPath -Raw | Should -Match 'WARNING.*BitLocker stays suspended'
+    }
+
+    It 'writes the marker before winuptp is started' {
+        Install-LenovoBiosUpdate -Package $package
+        $script:markerExistedAtFlash | Should -BeTrue
+    }
+
+    It 'keeps the marker, asks for a restart and does not flash twice after a timeout' {
+        $script:winuptpThrows = $true
+        { Install-LenovoBiosUpdate -Package $package } | Should -Throw -ExpectedMessage '*winuptp timed out*'
+        Test-Path -LiteralPath $lenovoBiosMarkerPath | Should -BeTrue
+        $script:vendorRestartRequired | Should -BeTrue
+        { Install-LenovoBiosUpdate -Package $package } | Should -Not -Throw
+        Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 1 -Exactly -ParameterFilter {
+            $FilePath -like '*winuptp.exe'
+        }
+    }
+
+    It 'keeps the marker, asks for a restart and does not flash twice after an unknown exit code' {
+        $script:winuptpExitCode = 99
+        { Install-LenovoBiosUpdate -Package $package } |
+            Should -Throw -ExpectedMessage '*unexpected exit code 99*'
+        Test-Path -LiteralPath $lenovoBiosMarkerPath | Should -BeTrue
+        $script:vendorRestartRequired | Should -BeTrue
+        Should -Invoke -CommandName 'Resume-BitLocker' -Times 0 -Exactly
+        { Install-LenovoBiosUpdate -Package $package } | Should -Not -Throw
+        Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 1 -Exactly -ParameterFilter {
+            $FilePath -like '*winuptp.exe'
+        }
+    }
+
+    It 'does not start winuptp when the marker cannot be written, and resumes BitLocker' {
+        Mock -CommandName 'Set-Content' -MockWith { throw 'disk full' } -ParameterFilter {
+            $LiteralPath -eq $lenovoBiosMarkerPath
+        }
+        { Install-LenovoBiosUpdate -Package $package } | Should -Throw -ExpectedMessage '*disk full*'
+        Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 0 -Exactly -ParameterFilter {
+            $FilePath -like '*winuptp.exe'
+        }
+        Should -Invoke -CommandName 'Suspend-BitLocker' -Times 1 -Exactly
+        Should -Invoke -CommandName 'Resume-BitLocker' -Times 1 -Exactly
+        Test-Path -LiteralPath $lenovoBiosMarkerPath | Should -BeFalse
+    }
+
+    It 'does not flash another BIOS before the computer has restarted, and says which one waits' {
+        [PSCustomObject]@{ PackageID = 'other1'; StagedAt = [datetime]::UtcNow.ToString('o') } |
+            ConvertTo-Json | Set-Content -LiteralPath $lenovoBiosMarkerPath
+        Install-LenovoBiosUpdate -Package $package
+        Should -Invoke -CommandName 'Invoke-WebRequest' -Times 0 -Exactly
+        Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 0 -Exactly
+        $script:vendorRestartRequired | Should -BeTrue
+        $script:retryNeeded | Should -BeFalse
+        Get-Content -LiteralPath $logPath -Raw | Should -Match 'INFO.*other1.*already staged'
+        Test-Path -LiteralPath $lenovoBiosMarkerPath | Should -BeTrue
+    }
+
+    It 'suspends BitLocker again when a BIOS is already staged' {
+        [PSCustomObject]@{ PackageID = 'r0zuj32w'; StagedAt = [datetime]::UtcNow.ToString('o') } |
+            ConvertTo-Json | Set-Content -LiteralPath $lenovoBiosMarkerPath
+        Install-LenovoBiosUpdate -Package $package
+        Should -Invoke -CommandName 'Suspend-BitLocker' -Times 1 -Exactly -ParameterFilter {
+            $RebootCount -eq 1
+        }
+        Should -Invoke -CommandName 'Resume-BitLocker' -Times 0 -Exactly
+    }
+
+    It 'treats a marker that cannot be parsed as a staged BIOS when it is newer than the last boot' {
+        Set-Content -LiteralPath $lenovoBiosMarkerPath -Value 'not json {'
+        { Install-LenovoBiosUpdate -Package $package } | Should -Not -Throw
+        Get-Content -LiteralPath $logPath -Raw | Should -Match 'WARNING.*marker could not be read'
+        Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 0 -Exactly
+        Should -Invoke -CommandName 'Suspend-BitLocker' -Times 1 -Exactly
+        $script:vendorRestartRequired | Should -BeTrue
+        Test-Path -LiteralPath $lenovoBiosMarkerPath | Should -BeTrue
     }
 
     It 'does not flash again before the computer has restarted' {
@@ -233,13 +310,36 @@ Describe 'Install-LenovoBiosUpdate' {
         }
     }
 
-    It 'deletes a marker that cannot be parsed and goes on' {
+    It 'deletes a marker that cannot be parsed and is older than the last boot, and goes on' {
         Set-Content -LiteralPath $lenovoBiosMarkerPath -Value 'not json {'
+        (Get-Item -LiteralPath $lenovoBiosMarkerPath).LastWriteTimeUtc = [datetime]::UtcNow.AddDays(-2)
         { Install-LenovoBiosUpdate -Package $package } | Should -Not -Throw
         Get-Content -LiteralPath $logPath -Raw | Should -Match 'WARNING.*marker could not be read'
         Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 1 -Exactly -ParameterFilter {
             $FilePath -like '*winuptp.exe'
         }
+    }
+
+    It 'deletes the marker of another BIOS that is older than the last boot and stages this one' {
+        [PSCustomObject]@{ PackageID = 'other1'; StagedAt = [datetime]::UtcNow.AddDays(-2).ToString('o') } |
+            ConvertTo-Json | Set-Content -LiteralPath $lenovoBiosMarkerPath
+        Install-LenovoBiosUpdate -Package $package
+        Get-Content -LiteralPath $logPath -Raw | Should -Match 'INFO.*other1.*deleted'
+        Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 1 -Exactly -ParameterFilter {
+            $FilePath -like '*winuptp.exe'
+        }
+        (Get-Content -LiteralPath $lenovoBiosMarkerPath -Raw | ConvertFrom-Json).PackageID |
+            Should -Be 'r0zuj32w'
+    }
+
+    It 'refuses a descriptor outside the session folder: <Name>' -ForEach @(
+        @{ Name = 'another folder'; Path = 'C:\Windows\Temp\evil.xml' }
+        @{ Name = 'a path with ..'; Path = '<session>\..\evil.xml' }
+        @{ Name = 'a UNC path'; Path = '\\fileserver\share\evil.xml' }
+    ) {
+        $package.DescriptorPath = $Path.Replace('<session>', $lenovoSessionPath)
+        { Install-LenovoBiosUpdate -Package $package } | Should -Throw -ExpectedMessage '*not in the session*'
+        Should -Invoke -CommandName 'Invoke-WebRequest' -Times 0 -Exactly
     }
 
     It 'defers when the power is not connected any more' {
