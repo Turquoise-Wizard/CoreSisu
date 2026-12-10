@@ -42,8 +42,8 @@ Describe 'Invoke-LenovoUpdate' {
         Mock -CommandName 'Get-CimInstance' -MockWith {
             $script:instanceClassName = $ClassName
             $script:historyCalls++
-            # Calls: before, [after the scan when BitLocker handling is on], after the update.
-            $afterCall = if ($lenovoSuspendBitLockerForBios) { 3 } else { 2 }
+            # Calls: before, after the scan, after the update.
+            $afterCall = 3
             if ($script:historyCalls -ge $afterCall) { return $script:historyAfter }
             if ($script:historyCalls -eq 2 -and $null -ne $script:historyScan) { return $script:historyScan }
             return $script:historyBefore
@@ -57,6 +57,9 @@ Describe 'Invoke-LenovoUpdate' {
         }
         Mock -CommandName 'Suspend-BitLocker' -MockWith { }
         Mock -CommandName 'Resume-BitLocker' -MockWith { }
+        Mock -CommandName 'Get-LenovoSessionLogOffset' -MockWith { @{} }
+        Mock -CommandName 'Wait-LenovoUpdateSession' -MockWith { $true }
+        Mock -CommandName 'Set-LenovoVantageConfiguration' -MockWith { }
     }
 
     It 'calls SU Helper with -autoupdate -reboottype 0,3,5 -noreboot' {
@@ -80,7 +83,7 @@ Describe 'Invoke-LenovoUpdate' {
         $script:updateExitCode = 2
         Invoke-LenovoUpdate
         $script:retryNeeded | Should -BeTrue
-        $script:historyCalls | Should -Be 1
+        $script:historyCalls | Should -Be 2
     }
 
     It 'defers without updating or suspending BitLocker when the scan reports busy' {
@@ -156,6 +159,77 @@ Describe 'Invoke-LenovoUpdate' {
             $ArgumentList -eq '-autoupdate -reboottype 0,3,5 -noreboot -packagetype 0,1,2,4'
         }
         Should -Invoke -CommandName 'Suspend-BitLocker' -Times 0 -Exactly
+    }
+
+    It 'scans even when BIOS updates are switched off' {
+        $lenovoSuspendBitLockerForBios = $false
+        $script:historyScan = @(New-FakeUpdateRow -PackageID 'bios' -Status 'Available' -Title 'BIOS 1.2')
+        Invoke-LenovoUpdate
+        Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 1 -Exactly -ParameterFilter {
+            $ArgumentList -eq '-autoupdate -scanonly'
+        }
+        Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 1 -Exactly -ParameterFilter {
+            $ArgumentList -like '*-packagetype 0,1,2,4'
+        }
+        Should -Invoke -CommandName 'Suspend-BitLocker' -Times 0 -Exactly
+    }
+
+    It 'waits for the scan before it starts the update' {
+        $script:callOrder = [System.Collections.Generic.List[string]]::new()
+        Mock -CommandName 'Invoke-NativeProcess' -MockWith {
+            if ($ArgumentList -match 'scanonly') {
+                $script:callOrder.Add('scan')
+                return 0
+            }
+            $script:callOrder.Add('update')
+            return 0
+        }
+        Mock -CommandName 'Wait-LenovoUpdateSession' -MockWith {
+            $script:callOrder.Add('wait')
+            $true
+        }
+        Invoke-LenovoUpdate
+        $script:callOrder -join ',' | Should -Be 'scan,wait,update,wait'
+    }
+
+    It 'defers without updating when the scan does not finish' {
+        $script:historyScan = @(New-FakeUpdateRow -PackageID 'bios' -Status 'Available' -Title 'BIOS 1.2')
+        Mock -CommandName 'Wait-LenovoUpdateSession' -MockWith { $false }
+        Invoke-LenovoUpdate
+        $script:retryNeeded | Should -BeTrue
+        Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 0 -Exactly -ParameterFilter {
+            $ArgumentList -notmatch 'scanonly'
+        }
+        Should -Invoke -CommandName 'Suspend-BitLocker' -Times 0 -Exactly
+        Get-Content -LiteralPath $logPath -Raw | Should -Match 'WARNING'
+    }
+
+    It 'defers without reading results when the update does not finish' {
+        $script:historyScan = @(New-FakeUpdateRow -PackageID 'bios' -Status 'Available' -Title 'BIOS 1.2')
+        $script:waitCalls = 0
+        Mock -CommandName 'Wait-LenovoUpdateSession' -MockWith {
+            $script:waitCalls++
+            $script:waitCalls -eq 1
+        }
+        Invoke-LenovoUpdate
+        $script:retryNeeded | Should -BeTrue
+        $script:historyCalls | Should -Be 2
+        Should -Invoke -CommandName 'Suspend-BitLocker' -Times 1 -Exactly
+        Should -Invoke -CommandName 'Resume-BitLocker' -Times 0 -Exactly
+    }
+
+    It 'switches the schedule off again after the session, also when the update fails: <Name>' -ForEach @(
+        @{ Name = 'success'; Status = 'Installed'; Fails = $false }
+        @{ Name = 'failure'; Status = 'Failed'; Fails = $true }
+    ) {
+        $script:historyAfter = @(New-FakeUpdateRow -PackageID 'a' -Status $Status)
+        if ($Fails) {
+            { Invoke-LenovoUpdate } | Should -Throw
+        }
+        else {
+            { Invoke-LenovoUpdate } | Should -Not -Throw
+        }
+        Should -Invoke -CommandName 'Set-LenovoVantageConfiguration' -Times 1 -Exactly
     }
 
     It 'uses LenovoUpdates when Lenovo_Updates does not exist' {

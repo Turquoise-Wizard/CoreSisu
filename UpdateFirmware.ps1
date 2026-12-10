@@ -95,8 +95,19 @@ $lenovoSessionPath = Join-Path -Path $env:ProgramData -ChildPath (
 $lenovoUpdateSchedulePath = Join-Path -Path $lenovoSessionPath -ChildPath 'UpdateSchedule.xml'
 $lenovoFileLoggerPath = 'HKLM:\SOFTWARE\WOW6432Node\Lenovo\VantageService\FileLogger'
 # $true = a pending BIOS package on a BitLocker machine suspends BitLocker for one restart so it can be
-# installed (BitLocker resumes after that restart). $false = BIOS packages are excluded from the update.
+# installed (BitLocker resumes after that restart). $false = BIOS packages are excluded from the update,
+# no BIOS row counts as pending and BitLocker is never touched. The scan runs in both cases.
 $lenovoSuspendBitLockerForBios = $true
+# SU Helper returns within seconds while the add-in goes on working. The add-in's own log (a new file each
+# time it starts) holds one start line and one end line per session. The script polls that log every
+# $lenovoSessionPollSeconds, gives up after $lenovoSessionStartMinutes when no session has started and
+# after the scan or update wait limit when it has not ended. Only the poll count is used, not the clock.
+$lenovoSessionStartText = 'SystemUpdate_DoAutoUpdate auto update start!'
+$lenovoSessionEndText = 'SystemUpdate_DoAutoUpdate auto update end!'
+$lenovoSessionPollSeconds = 10
+$lenovoSessionStartMinutes = 5
+$lenovoScanMinutes = 30
+$lenovoUpdateMinutes = 120
 # SU Helper reboot types that are allowed (reported, never performed) and the package types without BIOS.
 $lenovoRebootTypes = '0,3,5'
 $lenovoNonBiosPackageTypes = '0,1,2,4'
@@ -1774,6 +1785,154 @@ function Copy-LenovoLog {
 }
 
 
+function Get-LenovoSessionLogOffset {
+    <#
+    .SYNOPSIS
+    Returns the current length of each Lenovo System Update add-in log.
+
+    .DESCRIPTION
+    Lists LenovoSystemUpdateAddin\*.log under $lenovoLogSourcePath and returns a hashtable of full path to
+    length in bytes. Wait-LenovoUpdateSession reads only what is written after these offsets. The result
+    is empty when the folder does not exist or cannot be read.
+
+    .EXAMPLE
+    $offset = Get-LenovoSessionLogOffset
+
+    .OUTPUTS
+    System.Collections.Hashtable
+    #>
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param()
+
+    $offset = @{}
+    $addinLogPath = Join-Path -Path $lenovoLogSourcePath -ChildPath 'LenovoSystemUpdateAddin'
+    try {
+        $logFiles = @(
+            Get-ChildItem -LiteralPath $addinLogPath -Filter '*.log' -File -ErrorAction 'Stop'
+        )
+    }
+    catch {
+        $errorRecord = $_
+        Write-UpdateLog -Level 'INFO' -Message (
+            "The Lenovo add-in logs could not be listed: $($errorRecord.Exception.Message)"
+        )
+        return $offset
+    }
+    foreach ($logFile in $logFiles) {
+        $offset[$logFile.FullName] = [long]$logFile.Length
+    }
+    return $offset
+}
+
+function Wait-LenovoUpdateSession {
+    <#
+    .SYNOPSIS
+    Waits until the Lenovo update session that started after the given log offsets has ended.
+
+    .DESCRIPTION
+    SU Helper returns before the add-in has finished. This polls the add-in logs every
+    $lenovoSessionPollSeconds and reads only the bytes after LogOffset (a file shorter than its offset is
+    read from the start, a file without an offset is read whole). The session is finished when at least one
+    start line has appeared and there are as many end lines as start lines. It gives up when no start line
+    has appeared after $lenovoSessionStartMinutes, or when the session has not ended after TimeoutMinutes.
+    Only the number of polls is counted. A file that cannot be read counts as nothing new in that poll.
+    The timestamps in the logs depend on the Windows language and are never parsed.
+
+    .PARAMETER LogOffset
+    The hashtable from Get-LenovoSessionLogOffset, taken right before SU Helper was started.
+
+    .PARAMETER TimeoutMinutes
+    How long to wait for the session, counted as polls times $lenovoSessionPollSeconds.
+
+    .EXAMPLE
+    Wait-LenovoUpdateSession -LogOffset $offset -TimeoutMinutes $lenovoScanMinutes
+
+    .OUTPUTS
+    System.Boolean
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)]
+        [hashtable]
+        $LogOffset,
+
+        [Parameter(Mandatory)]
+        [ValidateRange(1, 1440)]
+        [int]
+        $TimeoutMinutes
+    )
+
+    $startPollLimit = [int][math]::Ceiling($lenovoSessionStartMinutes * 60 / $lenovoSessionPollSeconds)
+    $totalPollLimit = [int][math]::Ceiling($TimeoutMinutes * 60 / $lenovoSessionPollSeconds)
+    $startPattern = [regex]::Escape($lenovoSessionStartText)
+    $endPattern = [regex]::Escape($lenovoSessionEndText)
+    $utf8 = [System.Text.UTF8Encoding]::new($false)
+    $addinLogPath = Join-Path -Path $lenovoLogSourcePath -ChildPath 'LenovoSystemUpdateAddin'
+    $pollCount = 0
+
+    while ($true) {
+        $startCount = 0
+        $endCount = 0
+        try {
+            $logFiles = @(
+                Get-ChildItem -LiteralPath $addinLogPath -Filter '*.log' -File -ErrorAction 'Stop'
+            )
+        }
+        catch {
+            $logFiles = @()
+        }
+        foreach ($logFile in $logFiles) {
+            try {
+                $stream = [System.IO.FileStream]::new(
+                    $logFile.FullName,
+                    [System.IO.FileMode]::Open,
+                    [System.IO.FileAccess]::Read,
+                    [System.IO.FileShare]'ReadWrite, Delete'
+                )
+                try {
+                    $startAt = 0L
+                    if ($LogOffset.ContainsKey($logFile.FullName)) {
+                        $startAt = [long]$LogOffset[$logFile.FullName]
+                    }
+                    if ($startAt -gt $stream.Length) {
+                        $startAt = 0L
+                    }
+                    $stream.Seek($startAt, [System.IO.SeekOrigin]::Begin) | Out-Null
+                    $buffer = [byte[]]::new($stream.Length - $startAt)
+                    $readCount = 0
+                    while ($readCount -lt $buffer.Length) {
+                        $chunkCount = $stream.Read($buffer, $readCount, $buffer.Length - $readCount)
+                        if ($chunkCount -le 0) {
+                            break
+                        }
+                        $readCount += $chunkCount
+                    }
+                }
+                finally {
+                    $stream.Dispose()
+                }
+                $newText = $utf8.GetString($buffer, 0, $readCount)
+                $startCount += [regex]::Matches($newText, $startPattern).Count
+                $endCount += [regex]::Matches($newText, $endPattern).Count
+            }
+            catch {
+                continue
+            }
+        }
+
+        if ($startCount -gt 0 -and $endCount -ge $startCount) {
+            return $true
+        }
+        if ($pollCount -ge $totalPollLimit -or ($startCount -eq 0 -and $pollCount -ge $startPollLimit)) {
+            return $false
+        }
+        Start-Sleep -Seconds $lenovoSessionPollSeconds
+        $pollCount++
+    }
+}
+
 function Invoke-LenovoUpdate {
     <#
     .SYNOPSIS
@@ -1781,14 +1940,19 @@ function Invoke-LenovoUpdate {
 
     .DESCRIPTION
     Takes a history snapshot, optionally suspends BitLocker for one restart when a BIOS package is pending,
-    runs SU Helper with -noreboot and compares the history afterwards. Sets $script:retryNeeded when SU
-    Helper is busy and $script:vendorRestartRequired when a package needs a restart. Throws when a package
-    failed. SU Helper's exit code 0 only means that the update session was triggered, so the result comes
-    from the Lenovo_Updates history and the session may still be running when it is read. When this run
+    runs SU Helper with -noreboot and compares the history afterwards. The scan always runs; only when
+    $lenovoSuspendBitLockerForBios is $true does a pending BIOS row lead to a BitLocker suspend. Sets
+    $script:retryNeeded when SU Helper is busy or when the scan or update session does not finish in time,
+    and $script:vendorRestartRequired when a package needs a restart. Throws when a package failed. SU
+    Helper's exit code 0 only means that a session was triggered and it returns within seconds, so after
+    the scan and after the update Wait-LenovoUpdateSession waits for the add-in's own log to report the
+    end of the session before the Lenovo_Updates history is read. Lenovo's own update schedule is
+    switched off again afterwards. When this run
     suspended BitLocker, it is resumed only when the outcome shows that no BIOS update was staged: the
     update was declined, SU Helper was busy or reported a parameter error, or every pending BIOS row is
     still in the history and now reports a failure. Any other outcome (an unchanged BIOS row, an
-    unexpected exit code, a timeout, an unreadable history, a missing row or an unrecognized status)
+    unexpected exit code, an unfinished update session, an unreadable history, a missing row or an
+    unrecognized status)
     leaves BitLocker suspended until the next restart, which is safer than flashing a staged BIOS with
     BitLocker on. Lenovo's own logs are copied in every case. The caller checks Test-BiosUpdatePower first.
 
@@ -1810,22 +1974,30 @@ function Invoke-LenovoUpdate {
     $changedRows = [System.Collections.Generic.List[object]]::new()
 
     try {
-        if ($lenovoSuspendBitLockerForBios) {
-            $scanParameters = @{
-                FilePath         = $suHelperPath
-                ArgumentList     = '-autoupdate -scanonly'
-                Description      = 'Lenovo SU Helper scan'
-                AllowedExitCodes = 0, $lenovoBusyExitCode
-                TimeoutMinutes   = 120
-            }
-            if ((Invoke-NativeProcess @scanParameters) -eq $lenovoBusyExitCode) {
-                Write-UpdateLog -Level 'WARNING' -Message $busyMessage
-                $script:retryNeeded = $true
-                return
-            }
+        $scanParameters = @{
+            FilePath         = $suHelperPath
+            ArgumentList     = '-autoupdate -scanonly'
+            Description      = 'Lenovo SU Helper scan'
+            AllowedExitCodes = 0, $lenovoBusyExitCode
+            TimeoutMinutes   = 120
+        }
+        $logOffset = Get-LenovoSessionLogOffset
+        if ((Invoke-NativeProcess @scanParameters) -eq $lenovoBusyExitCode) {
+            Write-UpdateLog -Level 'WARNING' -Message $busyMessage
+            $script:retryNeeded = $true
+            return
+        }
+        if (-not (Wait-LenovoUpdateSession -LogOffset $logOffset -TimeoutMinutes $lenovoScanMinutes)) {
+            Write-UpdateLog -Level 'WARNING' -Message (
+                'The Lenovo scan did not finish in time; the Lenovo update is retried later'
+            )
+            $script:retryNeeded = $true
+            return
+        }
 
-            # The scan adds the available packages to the history; this snapshot is the diff baseline.
-            $baseline = @(Get-LenovoUpdateHistory)
+        # The scan adds the available packages to the history; this snapshot is the diff baseline.
+        $baseline = @(Get-LenovoUpdateHistory)
+        if ($lenovoSuspendBitLockerForBios) {
             $biosPending = @(
                 $baseline | Where-Object {
                     $_.Title -match $lenovoBiosTitlePattern -and
@@ -1876,6 +2048,7 @@ function Invoke-LenovoUpdate {
             $noBiosStaged = $true
             return
         }
+        $logOffset = Get-LenovoSessionLogOffset
         $updateExitCode = Invoke-NativeProcess @updateParameters
         if ($updateExitCode -eq $lenovoBusyExitCode) {
             $noBiosStaged = $true
@@ -1887,9 +2060,15 @@ function Invoke-LenovoUpdate {
             $noBiosStaged = $true
             throw "Lenovo SU Helper reported a parameter error (exit code $updateExitCode)"
         }
-        Write-UpdateLog -Level 'INFO' -Message (
-            'SU Helper triggered the update session; reading the results from the Lenovo update history'
-        )
+        Write-UpdateLog -Level 'INFO' -Message 'SU Helper triggered the update session; waiting for it to end'
+        if (-not (Wait-LenovoUpdateSession -LogOffset $logOffset -TimeoutMinutes $lenovoUpdateMinutes)) {
+            Write-UpdateLog -Level 'WARNING' -Message (
+                'The Lenovo update session did not finish in time; the Lenovo update is retried later'
+            )
+            $script:retryNeeded = $true
+            return
+        }
+        Write-UpdateLog -Level 'INFO' -Message 'The update session ended; reading the Lenovo update history'
 
         $baselineStatus = @{}
         foreach ($row in $baseline) {
@@ -1985,6 +2164,7 @@ function Invoke-LenovoUpdate {
                 )
             }
         }
+        Set-LenovoVantageConfiguration
         Copy-LenovoLog
     }
 }
