@@ -81,6 +81,14 @@ Describe 'Main block wiring' {
             $removeOffset | Should -BeGreaterThan $vendorOffset
             $removeOffset | Should -BeLessThan $dueOffset
         }
+
+        It "switches Lenovo's schedule off every day, before the due check" {
+            $removeOffset = Get-FirstOffset -Ast $mainTry.Body -Name 'Remove-LenovoVantageApp'
+            $configOffset = Get-FirstOffset -Ast $mainTry.Body -Name 'Set-LenovoVantageConfiguration'
+            $dueOffset = Get-FirstOffset -Ast $mainTry.Body -Name 'Test-UpdateDue'
+            $configOffset | Should -BeGreaterThan $removeOffset
+            $configOffset | Should -BeLessThan $dueOffset
+        }
     }
 
     Context 'Vendor branches' {
@@ -100,15 +108,13 @@ Describe 'Main block wiring' {
     }
 
     Context 'Lenovo branch' {
-        It 'calls the logging, install, configuration and update functions in order' {
+        It 'calls the logging, install and update functions in order' {
             $loggingOffset = Get-FirstOffset -Ast $lenovoBody -Name 'Enable-LenovoVantageLogging'
             $installOffset = Get-FirstOffset -Ast $lenovoBody -Name 'Install-LenovoThinInstaller'
-            $configOffset = Get-FirstOffset -Ast $lenovoBody -Name 'Set-LenovoVantageConfiguration'
             $updateOffset = Get-FirstOffset -Ast $lenovoBody -Name 'Invoke-LenovoUpdate'
             $loggingOffset | Should -BeGreaterThan -1
             $installOffset | Should -BeGreaterThan $loggingOffset
-            $configOffset | Should -BeGreaterThan $installOffset
-            $updateOffset | Should -BeGreaterThan $configOffset
+            $updateOffset | Should -BeGreaterThan $installOffset
         }
 
         It 'does not wrap the ThinInstaller install in a try statement' {
@@ -124,7 +130,7 @@ Describe 'Main block wiring' {
             $insideTry | Should -BeFalse
         }
 
-        It 'treats <_> as best effort' -ForEach 'Enable-LenovoVantageLogging', 'Set-LenovoVantageConfiguration' {
+        It 'treats <_> as best effort' -ForEach 'Enable-LenovoVantageLogging' {
             $functionName = $_
             $configCall = (Get-CommandAst -Ast $lenovoBody -Name $functionName)[0]
             $tryAst = $configCall.Parent

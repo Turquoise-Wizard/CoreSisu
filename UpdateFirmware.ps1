@@ -89,6 +89,10 @@ $lenovoScheduledTaskNames = @(
     'LenovoSystemUpdateAddin_TVSUUpdateTask'
     'LenovoSystemUpdateAddin_TVSUUpdateTask_Once'
 )
+$lenovoSessionPath = Join-Path -Path $env:ProgramData -ChildPath (
+    'Lenovo\Vantage\AddinData\LenovoSystemUpdateAddin\session'
+)
+$lenovoUpdateSchedulePath = Join-Path -Path $lenovoSessionPath -ChildPath 'UpdateSchedule.xml'
 $lenovoFileLoggerPath = 'HKLM:\SOFTWARE\WOW6432Node\Lenovo\VantageService\FileLogger'
 # $true = a pending BIOS package on a BitLocker machine suspends BitLocker for one restart so it can be
 # installed (BitLocker resumes after that restart). $false = BIOS packages are excluded from the update.
@@ -1551,13 +1555,16 @@ function Install-LenovoThinInstaller {
 function Set-LenovoVantageConfiguration {
     <#
     .SYNOPSIS
-    Disables Lenovo's own System Update scheduled tasks.
+    Keeps Lenovo's own System Update schedule switched off.
 
     .DESCRIPTION
-    Disables the System Update add-in's weekly, monthly and run-once auto-update tasks under
-    $lenovoScheduledTaskPath so that only this script applies updates. A task that does not exist is logged
-    and skipped, and a task that is already disabled is left alone. Running it again gives the same state.
-    Call it after Install-LenovoThinInstaller, because the add-in creates the tasks.
+    Sets the SchedulerAbility item in $lenovoUpdateSchedulePath to OFF, and disables the System Update
+    add-in's weekly, monthly and run-once auto-update tasks under $lenovoScheduledTaskPath, so that only this
+    script applies updates. The add-in creates the tasks later and re-enables one of them each time it
+    starts, so call this every day and after each update session. A missing file or task is skipped
+    silently, a file with no SchedulerAbility item or with the value already OFF is left alone, and a task
+    that is already disabled is left alone. A failure is logged as a WARNING and never thrown, so nothing is
+    logged when there is nothing to change.
 
     .EXAMPLE
     Set-LenovoVantageConfiguration
@@ -1569,21 +1576,49 @@ function Set-LenovoVantageConfiguration {
     [OutputType([void])]
     param()
 
-    foreach ($taskName in $lenovoScheduledTaskNames) {
-        $taskParameters = @{
-            TaskPath    = $lenovoScheduledTaskPath
-            TaskName    = $taskName
-            ErrorAction = 'SilentlyContinue'
-        }
-        $task = Get-ScheduledTask @taskParameters
-        if (-not $task) {
-            Write-UpdateLog -Level 'INFO' -Message "Lenovo scheduled task $taskName was not found"
-        }
-        elseif ($task.State -ne 'Disabled') {
-            if ($PSCmdlet.ShouldProcess($taskName, 'Disable Lenovo scheduled task')) {
-                Disable-ScheduledTask -TaskPath $lenovoScheduledTaskPath -TaskName $taskName | Out-Null
-                Write-UpdateLog -Level 'INFO' -Message "Disabled Lenovo scheduled task $taskName"
+    try {
+        if (Test-Path -LiteralPath $lenovoUpdateSchedulePath -PathType 'Leaf') {
+            # XmlDocument keeps the file's UTF-16 encoding when it saves.
+            $scheduleDocument = New-Object -TypeName 'System.Xml.XmlDocument'
+            $scheduleDocument.Load($lenovoUpdateSchedulePath)
+            $schedulerItem = $scheduleDocument.SelectSingleNode('//Item[@name="SchedulerAbility"]')
+            if ($schedulerItem -and $schedulerItem.GetAttribute('value') -ne 'OFF') {
+                $action = 'Switch off the Lenovo update schedule'
+                if ($PSCmdlet.ShouldProcess($lenovoUpdateSchedulePath, $action)) {
+                    $schedulerItem.SetAttribute('value', 'OFF')
+                    $scheduleDocument.Save($lenovoUpdateSchedulePath)
+                    Write-UpdateLog -Level 'INFO' -Message 'Switched off the Lenovo update schedule'
+                }
             }
+        }
+    }
+    catch {
+        $errorRecord = $_
+        Write-UpdateLog -Level 'WARNING' -Message (
+            "Lenovo's UpdateSchedule.xml could not be changed: $($errorRecord.Exception.Message)"
+        )
+    }
+
+    foreach ($taskName in $lenovoScheduledTaskNames) {
+        try {
+            $taskParameters = @{
+                TaskPath    = $lenovoScheduledTaskPath
+                TaskName    = $taskName
+                ErrorAction = 'SilentlyContinue'
+            }
+            $task = Get-ScheduledTask @taskParameters
+            if ($task -and $task.State -ne 'Disabled') {
+                if ($PSCmdlet.ShouldProcess($taskName, 'Disable Lenovo scheduled task')) {
+                    Disable-ScheduledTask -TaskPath $lenovoScheduledTaskPath -TaskName $taskName | Out-Null
+                    Write-UpdateLog -Level 'INFO' -Message "Disabled Lenovo scheduled task $taskName"
+                }
+            }
+        }
+        catch {
+            $errorRecord = $_
+            Write-UpdateLog -Level 'WARNING' -Message (
+                "Lenovo scheduled task $taskName could not be disabled: $($errorRecord.Exception.Message)"
+            )
         }
     }
 }
@@ -2040,11 +2075,13 @@ try {
     }
 
     # Detect the manufacturer first, so unsupported hardware gets no files and no scheduled task.
-    # Lenovo apps are removed every day, before the due check.
+    # Lenovo apps are removed and Lenovo's own update schedule is switched off every day, before the due
+    # check.
     $vendor = Get-UpdateVendor
     $lenovoRemoved = $false
     if ($vendor -eq 'Lenovo') {
         $lenovoRemoved = Remove-LenovoVantageApp
+        Set-LenovoVantageConfiguration
     }
 
     if (-not (Test-UpdateDue -Force:$Force)) {
@@ -2283,17 +2320,6 @@ try {
         }
 
         Install-LenovoThinInstaller
-
-        # Best effort: a failure here must not stop the updates themselves.
-        try {
-            Set-LenovoVantageConfiguration
-        }
-        catch {
-            $errorRecord = $_
-            Write-UpdateLog -Level 'WARNING' -Message (
-                "Lenovo's own update tasks could not be disabled: $($errorRecord.Exception.Message)"
-            )
-        }
 
         if ($powerReady) {
             try {

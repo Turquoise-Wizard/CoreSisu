@@ -8,6 +8,21 @@ Describe 'Set-LenovoVantageConfiguration' {
         $testRootPath = Join-Path -Path 'TestDrive:' -ChildPath ([guid]::NewGuid().ToString())
         New-Item -ItemType 'Directory' -Path $testRootPath | Out-Null
         $logPath = Join-Path -Path $testRootPath -ChildPath 'test.log'
+        $lenovoUpdateSchedulePath = Join-Path -Path $testRootPath -ChildPath 'UpdateSchedule.xml'
+        $scheduleXml = @(
+            '<?xml version="1.0" encoding="utf-16"?>'
+            '<SetScheduleRequest>'
+            '  <ScheduleList>'
+            '    <Item name="Frequency" value="Weekly" />'
+            '    <Item name="SchedulerAbility" value="ON" />'
+            '    <Item name="BIOSAndFirmwareAutoUpdates" value="ON" />'
+            '  </ScheduleList>'
+            '</SetScheduleRequest>'
+        ) -join "`r`n"
+        $scheduleFile = (New-Item -ItemType 'File' -Path $lenovoUpdateSchedulePath).FullName
+        # XmlDocument needs a real file system path, not a TestDrive: path.
+        $lenovoUpdateSchedulePath = $scheduleFile
+        [System.IO.File]::WriteAllText($scheduleFile, $scheduleXml, [System.Text.Encoding]::Unicode)
         $script:taskState = 'Ready'
         $script:taskExists = $true
         Mock -CommandName 'Get-ScheduledTask' -MockWith {
@@ -42,6 +57,60 @@ Describe 'Set-LenovoVantageConfiguration' {
         $script:taskExists = $false
         { Set-LenovoVantageConfiguration } | Should -Not -Throw
         Should -Invoke -CommandName 'Disable-ScheduledTask' -Times 0 -Exactly
+    }
+
+    It 'turns the schedule off in UpdateSchedule.xml and changes nothing else' {
+        Set-LenovoVantageConfiguration
+        $scheduleFile = (Get-Item -LiteralPath $lenovoUpdateSchedulePath).FullName
+        $savedXml = [xml][System.IO.File]::ReadAllText($scheduleFile)
+        $savedItems = @{}
+        foreach ($item in $savedXml.SetScheduleRequest.ScheduleList.Item) {
+            $savedItems[$item.name] = $item.value
+        }
+        $savedItems['SchedulerAbility'] | Should -Be 'OFF'
+        $savedItems['Frequency'] | Should -Be 'Weekly'
+        $savedItems['BIOSAndFirmwareAutoUpdates'] | Should -Be 'ON'
+        $firstBytes = [System.IO.File]::ReadAllBytes($scheduleFile)[0..1]
+        $firstBytes[0] | Should -Be 255
+        $firstBytes[1] | Should -Be 254
+    }
+
+    It 'leaves a schedule that is already off alone' {
+        $scheduleFile = (Get-Item -LiteralPath $lenovoUpdateSchedulePath).FullName
+        $offXml = [System.IO.File]::ReadAllText($scheduleFile).Replace(
+            'name="SchedulerAbility" value="ON"', 'name="SchedulerAbility" value="OFF"')
+        [System.IO.File]::WriteAllText($scheduleFile, $offXml, [System.Text.Encoding]::Unicode)
+        (Get-Item -LiteralPath $lenovoUpdateSchedulePath).LastWriteTimeUtc = [datetime]'2020-01-01'
+        $before = (Get-Item -LiteralPath $lenovoUpdateSchedulePath).LastWriteTimeUtc
+        $script:taskExists = $false
+        Set-LenovoVantageConfiguration
+        (Get-Item -LiteralPath $lenovoUpdateSchedulePath).LastWriteTimeUtc | Should -Be $before
+        Test-Path -LiteralPath $logPath | Should -BeFalse
+    }
+
+    It 'logs nothing when the file and the tasks do not exist' {
+        Remove-Item -LiteralPath $lenovoUpdateSchedulePath
+        $script:taskExists = $false
+        { Set-LenovoVantageConfiguration } | Should -Not -Throw
+        Test-Path -LiteralPath $logPath | Should -BeFalse
+    }
+
+    It 'logs a WARNING and still disables the tasks when the file is damaged' {
+        Set-Content -LiteralPath $lenovoUpdateSchedulePath -Value 'not xml'
+        { Set-LenovoVantageConfiguration } | Should -Not -Throw
+        Get-Content -LiteralPath $logPath -Raw | Should -Match 'WARNING.*UpdateSchedule'
+        Should -Invoke -CommandName 'Disable-ScheduledTask' -Times 3 -Exactly
+    }
+
+    It 'continues when one task cannot be disabled' {
+        Mock -CommandName 'Disable-ScheduledTask' -MockWith { throw 'access denied' } -ParameterFilter {
+            $TaskName -eq 'LenovoSystemUpdateAddin_WeeklyTask'
+        }
+        { Set-LenovoVantageConfiguration } | Should -Not -Throw
+        Get-Content -LiteralPath $logPath -Raw | Should -Match 'WARNING'
+        Should -Invoke -CommandName 'Disable-ScheduledTask' -Times 2 -Exactly -ParameterFilter {
+            $TaskName -ne 'LenovoSystemUpdateAddin_WeeklyTask'
+        }
     }
 }
 
