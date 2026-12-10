@@ -1792,8 +1792,10 @@ function Get-LenovoSessionLogOffset {
 
     .DESCRIPTION
     Lists LenovoSystemUpdateAddin\*.log under $lenovoLogSourcePath and returns a hashtable of full path to
-    length in bytes. Wait-LenovoUpdateSession reads only what is written after these offsets. The result
-    is empty when the folder does not exist or cannot be read.
+    length in bytes. Wait-LenovoUpdateSession reads only what is written after these offsets. The add-in
+    keeps its log open, and the directory listing can then report an old, smaller length, so each length is
+    taken from the opened file (the listing length is used only for a file that cannot be opened). The
+    result is empty when the folder does not exist or cannot be read.
 
     .EXAMPLE
     $offset = Get-LenovoSessionLogOffset
@@ -1820,7 +1822,29 @@ function Get-LenovoSessionLogOffset {
         return $offset
     }
     foreach ($logFile in $logFiles) {
-        $offset[$logFile.FullName] = [long]$logFile.Length
+        $length = [long]$logFile.Length
+        try {
+            $stream = [System.IO.FileStream]::new(
+                $logFile.FullName,
+                [System.IO.FileMode]::Open,
+                [System.IO.FileAccess]::Read,
+                [System.IO.FileShare]'ReadWrite, Delete'
+            )
+            try {
+                $length = $stream.Length
+            }
+            finally {
+                $stream.Dispose()
+            }
+        }
+        catch {
+            $errorRecord = $_
+            Write-UpdateLog -Level 'INFO' -Message (
+                "The length of $($logFile.Name) could not be read from the open file: " +
+                $errorRecord.Exception.Message
+            )
+        }
+        $offset[$logFile.FullName] = $length
     }
     return $offset
 }

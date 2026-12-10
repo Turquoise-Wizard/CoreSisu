@@ -118,3 +118,52 @@ Describe 'Get-LenovoSessionLogOffset' {
         $offset[$logPath] | Should -Be 7
     }
 }
+
+Describe 'Get-LenovoSessionLogOffset with open files' {
+    BeforeEach {
+        $lenovoLogSourcePath = Join-Path -Path $TestDrive -ChildPath ([guid]::NewGuid().ToString())
+        $script:openFolderPath = Join-Path -Path $lenovoLogSourcePath -ChildPath 'LenovoSystemUpdateAddin'
+        New-Item -ItemType 'Directory' -Path $script:openFolderPath -Force | Out-Null
+    }
+
+    It 'returns the real length while another handle has just appended and flushed data' {
+        $logPath = Join-Path -Path $script:openFolderPath -ChildPath 'LenovoSystemUpdateAddin_a.log'
+        $stream = [System.IO.FileStream]::new(
+            $logPath,
+            [System.IO.FileMode]::Create,
+            [System.IO.FileAccess]::Write,
+            [System.IO.FileShare]::ReadWrite
+        )
+        try {
+            $bytes = [byte[]](1..200)
+            $stream.Write($bytes, 0, $bytes.Length)
+            $stream.Flush()
+            $offset = Get-LenovoSessionLogOffset
+            $offset[$logPath] | Should -Be 200
+        }
+        finally {
+            $stream.Dispose()
+        }
+    }
+
+    It 'does not throw for a file that cannot be opened and still returns the other files' {
+        $lockedPath = Join-Path -Path $script:openFolderPath -ChildPath 'LenovoSystemUpdateAddin_locked.log'
+        $otherPath = Join-Path -Path $script:openFolderPath -ChildPath 'LenovoSystemUpdateAddin_other.log'
+        [System.IO.File]::WriteAllBytes($otherPath, [byte[]](1..5))
+        $stream = [System.IO.FileStream]::new(
+            $lockedPath,
+            [System.IO.FileMode]::Create,
+            [System.IO.FileAccess]::Write,
+            [System.IO.FileShare]::None
+        )
+        try {
+            { Get-LenovoSessionLogOffset } | Should -Not -Throw
+            $offset = Get-LenovoSessionLogOffset
+            $offset[$otherPath] | Should -Be 5
+            $offset.ContainsKey($lockedPath) | Should -BeTrue
+        }
+        finally {
+            $stream.Dispose()
+        }
+    }
+}
