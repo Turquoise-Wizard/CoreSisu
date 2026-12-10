@@ -50,7 +50,7 @@ Add-Type -AssemblyName 'System.Security'
 $computerName = $env:COMPUTERNAME
 $logFolderPath = 'C:\Temp'
 $logPath = Join-Path -Path $logFolderPath -ChildPath "$computerName-UpdateFirmware.log"
-$networkLogFolderPath = '\\hus.fi\hussccmfs\Siirto\WilleS\PS\UpdateFirmware\Logs'
+$networkLogFolderPath = '\\hus.fi\hussccmfs\Mediacenter\Siirto\WilleS\PS\CoreSisu\Logs'
 $permanentFolderPath = 'C:\ProgramData\Manufacturer-Updates'
 $permanentScriptPath = Join-Path -Path $permanentFolderPath -ChildPath 'UpdateFirmware.ps1'
 $restartMarkerPath = Join-Path -Path $permanentFolderPath -ChildPath 'FirmwareRestartPending.json'
