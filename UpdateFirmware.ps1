@@ -86,6 +86,11 @@ $lenovoAppxNames = @(
 $lenovoUpdateToolNames = @('Lenovo System Update', 'Lenovo Now', 'Lenovo Service Bridge')
 $suHelperPath = Join-Path -Path $env:ProgramFiles -ChildPath 'Lenovo\SUHelper\suhelper.exe'
 $lenovoServiceName = 'LenovoVantageService'
+# VantageInstaller.exe returns while this process still installs or removes Vantage.
+$lenovoInstallerHelperName = 'Lenovo.Vantage.InstallerHelper'
+$lenovoInstallerHelperMinutes = 30
+# How long to wait for the Vantage service to disappear after 'Uninstall -Vantage'.
+$lenovoUninstallMinutes = 10
 # The System Update add-in's own auto-update triggers: weekly, monthly and once after installation.
 $lenovoScheduledTaskPath = '\Lenovo\Vantage\Schedule\'
 $lenovoScheduledTaskNames = @(
@@ -1320,6 +1325,37 @@ function Get-UpdateVendor {
 }
 
 
+function Wait-LenovoInstallerHelper {
+    <#
+    .SYNOPSIS
+    Waits until Lenovo's installer has finished in the background.
+
+    .DESCRIPTION
+    VantageInstaller.exe returns while its helper process $lenovoInstallerHelperName is still working.
+    Returns $true when no helper process is left and $false when one is still running after
+    $lenovoInstallerHelperMinutes.
+
+    .EXAMPLE
+    $isFinished = Wait-LenovoInstallerHelper
+
+    .OUTPUTS
+    System.Boolean
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param()
+
+    $helperProcesses = @(Get-Process -Name $lenovoInstallerHelperName -ErrorAction 'SilentlyContinue')
+    if ($helperProcesses.Count -eq 0) {
+        return $true
+    }
+    $helperProcesses |
+        Wait-Process -Timeout ($lenovoInstallerHelperMinutes * 60) -ErrorAction 'SilentlyContinue'
+    $stillRunning = @(Get-Process -Name $lenovoInstallerHelperName -ErrorAction 'SilentlyContinue')
+    return $stillRunning.Count -eq 0
+}
+
+
 function Remove-LenovoVantageApp {
     <#
     .SYNOPSIS
@@ -1328,7 +1364,9 @@ function Remove-LenovoVantageApp {
     .DESCRIPTION
     Removes the installed and provisioned Appx packages, the Lenovo System Update, Lenovo Now and Lenovo
     Service Bridge desktop programs, and runs the Commercial Vantage 'Uninstall -Vantage' when the
-    headless Vantage service is present without SU Helper or an Appx package was just removed.
+    headless Vantage service is present without SU Helper or an Appx package was just removed. That
+    uninstaller goes on in the background, so this waits until the Vantage service is gone. Otherwise
+    Install-LenovoThinInstaller finds the old service and skips the installation.
     Logs only what it tries to remove; a computer with nothing to remove produces no log lines.
     A failed removal is logged as a WARNING and never stops the run, so cleanup cannot block updates.
     Returns $true when any removal was attempted.
@@ -1503,6 +1541,20 @@ function Remove-LenovoVantageApp {
                     TimeoutMinutes = 30
                 }
                 Invoke-NativeProcess @vantageParameters | Out-Null
+                Wait-LenovoInstallerHelper | Out-Null
+                $pollLimit = [int][math]::Ceiling($lenovoUninstallMinutes * 60 / $lenovoSessionPollSeconds)
+                $pollCount = 0
+                while ($pollCount -lt $pollLimit -and
+                    (Get-Service -Name $lenovoServiceName -ErrorAction 'SilentlyContinue')) {
+                    Start-Sleep -Seconds $lenovoSessionPollSeconds
+                    $pollCount++
+                }
+                if (Get-Service -Name $lenovoServiceName -ErrorAction 'SilentlyContinue') {
+                    Write-UpdateLog -Level 'WARNING' -Message (
+                        "The $lenovoServiceName service is still there $lenovoUninstallMinutes minutes after " +
+                        'Uninstall -Vantage'
+                    )
+                }
             }
             catch {
                 $errorRecord = $_
@@ -1526,8 +1578,8 @@ function Install-LenovoThinInstaller {
     Does nothing when SU Helper and the Vantage service are already present. Otherwise it verifies the
     signatures of the installer and SuHelperSetup.exe in the package folder, runs the installer with
     $lenovoInstallArguments ('Install -ThinInstaller': the Vantage service, add-ins and SU Helper without the
-    Vantage app), waits for the Lenovo.Vantage.InstallerHelper process to finish (30 minutes at
-    most), checks that SU Helper exists and starts the Vantage service if it is not running.
+    Vantage app), waits for Lenovo's installer to finish in the background, checks that SU Helper
+    exists and starts the Vantage service if it is not running.
     The installer refuses to install over a standard Vantage; Remove-LenovoVantageApp runs
     'Uninstall -Vantage' before this when it removed a Vantage app or SU Helper is missing.
     Logs nothing when there is nothing to install.
@@ -1568,13 +1620,8 @@ function Install-LenovoThinInstaller {
     }
     Invoke-NativeProcess @installParameters | Out-Null
 
-    $helperProcesses = @(Get-Process -Name 'Lenovo.Vantage.InstallerHelper' -ErrorAction 'SilentlyContinue')
-    if ($helperProcesses.Count -gt 0) {
-        $helperProcesses | Wait-Process -Timeout (30 * 60) -ErrorAction 'SilentlyContinue'
-        $stillRunning = @(Get-Process -Name 'Lenovo.Vantage.InstallerHelper' -ErrorAction 'SilentlyContinue')
-        if ($stillRunning.Count -gt 0) {
-            throw 'Lenovo.Vantage.InstallerHelper is still running after 30 minutes.'
-        }
+    if (-not (Wait-LenovoInstallerHelper)) {
+        throw "$lenovoInstallerHelperName is still running after $lenovoInstallerHelperMinutes minutes."
     }
 
     if (-not (Test-Path -LiteralPath $suHelperPath -PathType 'Leaf')) {

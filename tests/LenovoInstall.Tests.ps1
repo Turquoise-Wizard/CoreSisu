@@ -55,6 +55,14 @@ Describe 'Install-LenovoThinInstaller' {
         Get-Content -LiteralPath $logPath -Raw | Should -Match 'WARNING.*LenovoVantageService.*not found'
     }
 
+    It 'throws when the installer is still working in the background after 30 minutes' {
+        Set-Content -LiteralPath $suHelperPath -Value 'x'
+        Mock -CommandName 'Get-Process' -MockWith { [System.Diagnostics.Process]::GetCurrentProcess() }
+        { Install-LenovoThinInstaller } |
+            Should -Throw -ExpectedMessage 'Lenovo.Vantage.InstallerHelper is still running after 30 minutes*'
+        Should -Invoke -CommandName 'Wait-Process' -Times 1 -Exactly -ParameterFilter { $Timeout -eq 1800 }
+    }
+
     It 'throws when SU Helper is still missing after the install' {
         { Install-LenovoThinInstaller } | Should -Throw -ExpectedMessage 'SU Helper was not found*'
     }

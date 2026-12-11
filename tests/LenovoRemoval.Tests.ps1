@@ -20,9 +20,18 @@ Describe 'Remove-LenovoVantageApp' {
         Mock -CommandName 'Get-AppxProvisionedPackage' -MockWith { $script:fakeProvisioned }
         Mock -CommandName 'Remove-AppxProvisionedPackage' -MockWith { }
         Mock -CommandName 'Get-ItemProperty' -MockWith { $script:fakeUninstall }
+        $script:serviceGoneAfterSleeps = 2
+        $script:sleepCount = 0
         Mock -CommandName 'Get-Service' -MockWith { $script:fakeService }
         Mock -CommandName 'Invoke-NativeProcess' -MockWith { 0 }
         Mock -CommandName 'Test-InstallerSignature' -MockWith { }
+        Mock -CommandName 'Get-Process' -MockWith { }
+        Mock -CommandName 'Wait-Process' -MockWith { }
+        # As on a real ThinkPad: the service disappears some time after the uninstaller has returned.
+        Mock -CommandName 'Start-Sleep' -MockWith {
+            $script:sleepCount++
+            if ($script:sleepCount -ge $script:serviceGoneAfterSleeps) { $script:fakeService = $null }
+        }
     }
 
     It 'returns $false and logs nothing when nothing Lenovo is installed' {
@@ -77,6 +86,42 @@ Describe 'Remove-LenovoVantageApp' {
         Remove-LenovoVantageApp | Should -BeTrue
         Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 1 -Exactly -ParameterFilter {
             $ArgumentList -eq 'Uninstall -Vantage' -and $FilePath -like "$sourceFolderPath*"
+        }
+    }
+
+    Context 'after Uninstall -Vantage has returned' {
+        BeforeEach {
+            $packagePath = Join-Path -Path $sourceFolderPath -ChildPath $lenovoPackageFolderName
+            New-Item -ItemType 'Directory' -Path $packagePath -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path -Path $packagePath -ChildPath $lenovoInstallerName) -Value 'x'
+            New-Item -ItemType 'Directory' -Path $permanentFolderPath | Out-Null
+            $script:fakeService = [PSCustomObject]@{ Name = 'LenovoVantageService' }
+        }
+
+        It 'waits until the Vantage service is gone' {
+            $script:serviceGoneAfterSleeps = 3
+            Remove-LenovoVantageApp | Should -BeTrue
+            Should -Invoke -CommandName 'Start-Sleep' -Times 3 -Exactly
+            Get-Content -LiteralPath $logPath -Raw | Should -Not -Match 'WARNING'
+        }
+
+        It 'waits for the helper process of Lenovo' {
+            $script:helperCalls = 0
+            Mock -CommandName 'Get-Process' -MockWith {
+                $script:helperCalls++
+                # This process stands in for the helper, which is gone after the wait.
+                if ($script:helperCalls -eq 1) { [System.Diagnostics.Process]::GetCurrentProcess() }
+            } -ParameterFilter { $Name -eq 'Lenovo.Vantage.InstallerHelper' }
+            Remove-LenovoVantageApp | Should -BeTrue
+            Should -Invoke -CommandName 'Wait-Process' -Times 1 -Exactly
+        }
+
+        It 'logs a WARNING and goes on when the service is still there after 10 minutes' {
+            $script:serviceGoneAfterSleeps = 1000
+            Remove-LenovoVantageApp | Should -BeTrue
+            Should -Invoke -CommandName 'Start-Sleep' -Times 60 -Exactly
+            Get-Content -LiteralPath $logPath -Raw |
+                Should -Match 'WARNING.*LenovoVantageService.*still there.*10 minutes'
         }
     }
 
