@@ -18,7 +18,7 @@ Other files in the repo:
   - `VantageDisableAutomaticSystemUpdates.reg`: a group-policy file. It is **not** used, because this project never writes group policies.
   - The msixbundle is about 525 MB, which is over GitHub's 100 MB file limit without Git LFS.
 - `tests\`: Pester tests, one file for each area (for example `LenovoSession`, `LenovoBios`, `LenovoUpdate` and `NativeProcess`). They load the script through its AST and never run the main block. Run them with `tests\Invoke-Test.ps1`. Test data for Lenovo files must have the structure of a real file (the real root element, its siblings and the element order). The unit tests did not catch that `Get-LenovoPendingUpdate` read the wrong root element (it read 0 packages from the real `UpdateTaskList.xml`), because the fixture had the same wrong root.
-- `README.md`: a one-line description.
+- `README.md`: what the script does and how to deploy it.
 
 Older script variants (an older `UpdateFirmware.ps1`, `UpdateFirmware – Oma.ps1`, `ManufacturerUpdates - Alkuperäinen.ps1`) are in git history but deleted from the working tree. "Oma" is Finnish for "own" and "Alkuperäinen" means "original". The current script was called `UpdateFirmware-Claude.ps1` until commit `a286f93` renamed it to `UpdateFirmware.ps1`.
 
