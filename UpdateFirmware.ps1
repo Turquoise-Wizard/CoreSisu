@@ -1648,15 +1648,14 @@ function Set-LenovoVantageConfiguration {
     Keeps Lenovo's own System Update schedule switched off.
 
     .DESCRIPTION
-    Sets the SchedulerAbility item in $lenovoUpdateSchedulePath (loaded without an XmlResolver) to OFF,
-    and disables the System Update
-    add-in's weekly, monthly and run-once auto-update tasks under $lenovoScheduledTaskPath, so that only this
-    script applies updates. The add-in creates the tasks later and re-enables one of them each time it
-    starts, so call this every day and before and after each update session. The call before the session
-    matters when a restart ends the script in the middle of it. A missing file or task is skipped
-    silently, a file with no SchedulerAbility item or with the value already OFF is left alone, and a task
-    that is already disabled is left alone. A failure is logged as a WARNING and never thrown, so nothing is
-    logged when there is nothing to change.
+    Sets the SchedulerAbility item in $lenovoUpdateSchedulePath (loaded without an XmlResolver) to OFF, and
+    disables the System Update add-in's weekly, monthly and run-once auto-update tasks under
+    $lenovoScheduledTaskPath, so that only this script applies updates. The add-in creates the tasks later
+    and re-enables one of them each time it starts, so call this every day and before and after each update
+    session. The call before the session matters when a restart ends the script in the middle of it.
+    A missing file or task is skipped silently, a file with no SchedulerAbility item or with the value
+    already OFF is left alone, and a task that is already disabled is left alone. A failure is logged as a
+    WARNING and never thrown, so nothing is logged when there is nothing to change.
 
     .EXAMPLE
     Set-LenovoVantageConfiguration

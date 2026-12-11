@@ -1,17 +1,24 @@
-KNOWN PROBLEMS - branch lenovo-vantage-lite (as of 2026-12-11, after the Lenovo test fixes)
-===========================================================================================
+KNOWN PROBLEMS - main (as of 2026-12-11, after the second ThinkPad test and its fixes)
+======================================================================================
 
 Section A and B must be resolved on a real Lenovo before main is deployed to Lenovo machines.
-The next step is the second test on the ThinkPad (Task 7 of the Lenovo test fixes plan,
-docs/superpowers/plans/2026-12-10-lenovo-test-fixes.md).
+The next step is the third test on the ThinkPad (Task 7 of the Lenovo test fixes plan,
+docs/superpowers/plans/2026-12-10-lenovo-test-fixes.md). The open items that matter most are
+B7, B11, B16, B20 and B28.
 
 A. NOT YET WORKING
 ------------------
-A3. The script was tested once on a real Lenovo (ThinkPad L490, 2026-12-10). That test used the
-    code before the fixes. It installed nothing, installed the Vantage app and left Lenovo's own
-    schedule on. The fixes after that test (ThinInstaller mode, schedule switch-off, session wait,
-    real status values, BIOS staging with winuptp.exe -s) were tested only with mocks. None of
-    them is proven on a real computer yet. B16-B22 list what the second test must show.
+A3. No BIOS update has been installed on a real Lenovo yet. The script was tested twice on a
+    ThinkPad L490:
+    - 2026-12-10: it installed nothing, installed the Vantage app and left Lenovo's schedule on.
+    - 2026-12-11: it removed the app, kept the schedule off and installed drivers (12 packages
+      were pending, then 4, then 2). It staged no BIOS, because Lenovo's update session had
+      deleted the package descriptor before the script read it. The first run also failed
+      with SU Helper exit code 3, most likely because Lenovo was still removing Vantage.
+    Both are fixed: the descriptor is read right after the scan, and the script waits until the
+    Vantage service is gone. These fixes were tested with mocks, and the checks of the BIOS step
+    with the real r0zuj32w.exe and its descriptor (hash and signature are accepted).
+    winuptp.exe -s has never run yet.
 
 B. MUST BE CHECKED ON A REAL LENOVO (plan Task 9, plus these extra items)
 -----------------------------------------------------------------------
@@ -25,65 +32,75 @@ B3. Do the "Lenovo Now" and "Lenovo Service Bridge" uninstallers really run sile
 B4. Does "Uninstall -Vantage" leave the hardware utilities alone (hotkeys, Lenovo System
     Interface Foundation)?
 B5. Does Remove-AppxPackage -AllUsers work when run as SYSTEM on our Windows builds?
-B6. [PARTLY ANSWERED by the test of 2026-12-10] SU Helper returns at once; the add-in goes on
-    (see B14). The scan status values are known: Applicable, AlreadyInstalled, NotApplicable.
-    The install status values are NOT known yet (see B19). The task names are still to be
-    checked against the second test (see B17): LenovoSystemUpdateAddin_WeeklyTask,
-    _TVSUUpdateTask, _TVSUUpdateTask_Once. The add-in created them a few seconds after the
-    script looked, and _TVSUUpdateTask (monthly) was not on the test laptop.
+B6. [ANSWERED by both tests] SU Helper returns at once; the add-in goes on (see B14). The status
+    values are in B19. The task names are right: the script disabled _WeeklyTask and
+    _TVSUUpdateTask_Once. _TVSUUpdateTask (monthly) was never on the test laptop.
 B8. M3: does a Vantage self-update re-enable Lenovo's own scheduled tasks?
 B9. I5: does Lenovo_Updates.InstallDate change on every attempt? If so, compare it in the
     history diff, so a repeated failure is told apart from a new one.
-B10. Does -reboottype also filter -scanonly?
+B10. [NO LONGER MATTERS] The script scans without -reboottype, and the list then also has the
+     packages that force a restart (seen on 2026-12-11).
 B11. I1: does the BitLocker resume path work (busy, exit 1 or failed BIOS after a suspend), and does
      BitLocker stay suspended after exit 3, a timeout, an unchanged BIOS row or an unknown status,
      then resume after a restart?
 B12. [ANSWERED by the test of 2026-12-10] -scanonly is accepted.
-B13. [FIXED by the ThinInstaller mode] The old install mode installed the Vantage app. The script now
-     uses "Install -ThinInstaller", which Lenovo documents as the mode without the app. The
-     fix is not proven on a real computer yet; see B16-B20.
-B14. SU Helper exit 0 only means "session triggered". The script now waits for the end line
-     in the add-in's log (Wait-LenovoUpdateSession). The scan was seen to end that way. The
-     update session is not seen yet (see B18). The log is not a documented Lenovo interface.
+B13. [FIXED, proven by the test of 2026-12-11] The old install mode installed the Vantage app.
+     "Install -ThinInstaller" does not: no later run found an app.
+B14. [FIXED, proven by the test of 2026-12-11] SU Helper exit 0 only means "session triggered".
+     The script waits for the end line in the add-in's log (Wait-LenovoUpdateSession). Scans and
+     update sessions were both seen to end that way. The log is not a documented Lenovo interface.
 B15. [ANSWERED by the test of 2026-12-10] The Vantage logs are *.log files in per-component
      subfolders of %ProgramData%\Lenovo\Vantage\Logs\.
 B7. A BIOS update with BitLocker on: is BitLocker suspended, and is it back on after a
     manual restart, without a recovery-key prompt?
 
-Found by the test of 2026-12-10, to be confirmed on the ThinkPad (design file
-docs/superpowers/specs/2026-12-10-lenovo-test-fixes-design.md). Nothing below is proven yet.
+Found by the tests, to be confirmed on the ThinkPad (design file
+docs/superpowers/specs/2026-12-10-lenovo-test-fixes-design.md).
 B16. Does "winuptp.exe -s" really leave the computer running (no restart), and which exit code
      does it return? Lenovo's sources disagree about exit code 1. The script treats 0, 14 and
      3010 as staged, and 1 and 2 as possibly staged (WARNING). If the computer restarts by
      itself, stop the rollout: the BIOS step must be redesigned.
-B17. Does Lenovo's schedule stay off after the add-in starts again and after a user signs in?
-     (SchedulerAbility = OFF, the three LenovoSystemUpdateAddin tasks Disabled or missing.)
-B18. Is the end line "SystemUpdate_DoAutoUpdate auto update end!" also written for an update
-     session, not only for a scan? If not, every update run waits 120 minutes and is deferred.
-B19. Which Status values appear in Lenovo_Updates after an install? The script matches
+B17. [ANSWERED by the test of 2026-12-11] Lenovo's schedule stays off. The script switched it off
+     at 12:09. At 14:47 and 15:26 it was still off, although the add-in had started again several
+     times. Each update run now ends with a log line that shows the final state.
+B18. [ANSWERED by the test of 2026-12-11] The end line "SystemUpdate_DoAutoUpdate auto update end!"
+     is also written for an update session.
+B19. [PARTLY ANSWERED by the test of 2026-12-11] Which Status values appear in Lenovo_Updates after
+     an install? Seen so far: InstallSuccess, InstallFailed and NotInstalled. The script matches
      Installed, AlreadyInstalled, InstallSuccess and Success as installed, and Fail, Timeout and
      NotExist as failed. Any other status is logged as it is and is not treated as installed or failed.
-B20. Can the SYSTEM account download from download.lenovo.com through the proxy? If not, the
-     BIOS step is deferred every day (WARNING in the log).
-B21. Is winuptp.exe signed by Lenovo? If it is not, the script stops the BIOS update with an
-     error before it touches BitLocker.
+     Lenovo does not always correct the old status of a package that it installed later (fwnva70,
+     n1fupa7w_w10w11 and nz4wi04w), so the script ignores packages that are not in the scan's list.
+B20. Can the SYSTEM account download from download.lenovo.com? If the first attempt fails, the
+     script tries the proxy that Lenovo's add-in uses. If that fails too, the BIOS step is
+     deferred every day (WARNING in the log).
+B21. [NO LONGER MATTERS] Is winuptp.exe signed by Lenovo? If it is not, the script only logs a
+     WARNING, because the file comes from the signed installer.
 B22. Does WINUPTP.log land in the extracted folder (LenovoBios\Extracted\), where the script
-     looks for it? If not, it is not copied to the log folder.
+     looks for it? Lenovo's readme says that it is written next to the program. If it is not
+     there, the log of the script has no WINUPTP.log lines.
 
 B23. Does Install -ThinInstaller need AppPackage\ (the msixbundle)? The claim that it extracts the
      service setup from it is not confirmed. If it does not, the 525 MB msixbundle can leave the
      package.
 B24. Final review of the BIOS step (the first code on the branch that read the real list file). Does a
      shut down with Fast Startup, while a BIOS is staged, use up BitLocker's one-restart suspension?
-     The script asks for Restart, not Shut down, but a user may shut down.
-B25. Does the update call right after the scan get "busy" or get lost because the add-in is
-     shutting down after the scan session? If so, add one short retry.
+     The script asks for Restart, not Shut down, but a user may shut down. Lenovo's readme says
+     that the BIOS update does not complete after such a shutdown.
+B25. [ANSWERED by the test of 2026-12-11] The update call right after the scan was never "busy" and
+     did not get lost (four runs).
 B26. What is the reboot type name of a package that needs a power-off? A pending BIOS of that
      type suspends BitLocker for nothing, because SU Helper is not told to install it.
-B27. Final review of the list file: Get-LenovoPendingUpdate now reads
-     /UpateTaskListInfo/CheckForUpdatesResult/UpdateList/UpdateInformation (it read 0 packages
-     before). On the ThinkPad the log must say "Read N pending Lenovo packages" with N above 0.
-     The unit tests missed the old error because their fixture had the same wrong root.
+B27. [ANSWERED by the test of 2026-12-11] Get-LenovoPendingUpdate reads the real list: the log says
+     "Read 12 pending Lenovo packages from the list", then 4 and 2.
+B28. Why does the log of the run of 2026-12-11 10:32 stop at 10:37:50, while Lenovo was installing
+     12 packages? The owner did not stop it. Most likely a restart cut it off: the restart that
+     was pending at 10:22 was no longer pending at 12:13, and the owner says that any restart was
+     their own. Check on the laptop who started it, because no Lenovo package may ever restart
+     the computer (event 1074 names the program and the user):
+       Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = 41, 1074, 6005, 6006, 6008
+           StartTime = [datetime]'2026-12-11 10:30'; EndTime = [datetime]'2026-12-11 12:15' } |
+           Format-List TimeCreated, Id, Message
 
 C. DEFERRED MINOR FINDINGS (code and tests)
 -------------------------------------------
@@ -92,7 +109,8 @@ C1. [FIXED]  A deployment run that still has the placeholder password removes Le
 C2.  On due days, the Lenovo removal log lines come before the "UpdateFirmware started"
      header. On not-due days, the copied log has no run header at all.
 C3.  If the package folder is missing, or VantageService survives "Uninstall -Vantage",
-     a WARNING is written to the local log every day, including not-due days.
+     a WARNING is written to the local log every day, including not-due days. In the second case
+     each daily run also waits 10 minutes for the service to disappear.
 C4.  "Uninstall -Vantage" accepts only exit code 0. A restart-style code is only logged as
      a WARNING and does not set $script:vendorRestartRequired.
 C5. [FIXED]  A local $suHelperPath in Install-PermanentFile (the SuHelperSetup.exe path) shadows
@@ -112,13 +130,12 @@ C12. The test runner (tests\Invoke-Test.ps1) does not fail when the PSScriptAnal
 C13. Missing tests:
      - the main-block order (not due + something removed = log copied; not due + nothing
        removed = silent; Dell/HP unchanged)
-     - Uninstall -Vantage triggered by the "Appx removed" branch
      - the SuHelperSetup.exe-missing WARNING in Install-PermanentFile
-     - the InstallerHelper 30-minute timeout throw
      - starting a stopped VantageService
-     - SU Helper present but the service missing
 
 D. OTHER
 --------
 D1. [FIXED] BPW.bin was deleted from the repo, and removed from git history on 2026-12-11.
 D2. [FIXED] The update interval is 14 days ($updateIntervalDays = 14).
+D3. Two runs can overlap, for example the daily task and a run started by hand. The script has no
+    lock. The task's own setting (IgnoreNew) only stops a second start of the task itself.

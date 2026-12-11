@@ -17,7 +17,7 @@
 ---
 
 > [!WARNING]
-> **Not ready for Lenovo computers yet.** Lenovo support is still being tested, and BIOS updates don't install on the test ThinkPad. Don't deploy this to Lenovo computers for now.
+> **Not ready for Lenovo computers yet.** Lenovo support is still being tested, and no BIOS update has been installed on the test ThinkPad yet. Don't deploy this to Lenovo computers for now.
 
 ## ⚡ Why CoreSisu?
 
@@ -106,11 +106,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'C:\ProgramData\Manufact
 
 ## 📄 Logs
 
-| What | Where |
-| :--- | :--- |
-| The script's own log | `C:\Temp\<COMPUTERNAME>-UpdateFirmware.log` |
-| Logs and reports from the manufacturers' tools | `C:\Temp\<COMPUTERNAME>-*` |
-| Copies of all of these | The share set in `$networkLogFolderPath` |
+There is one log file: `C:\Temp\<COMPUTERNAME>-UpdateFirmware.log`. After each update run, the script copies it to the share set in `$networkLogFolderPath`. When the file grows over 5 MB, only the newest 5000 lines are kept.
+
+**Wait until the run has ended before you restart the computer.** The log then says `UpdateFirmware completed` or shows an `[ERROR]` line. On Lenovo computers the script can wait up to two hours for Lenovo's tool, and the log says every 5 minutes that it is still working.
 
 Scheduled runs use the SYSTEM account, so **the computer accounts need write access to the share**, for example through the *Domain Computers* group. If the share can't be reached, the script logs a warning and continues.
 
