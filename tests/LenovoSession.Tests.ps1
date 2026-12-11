@@ -20,6 +20,7 @@ Describe 'Wait-LenovoUpdateSession' {
         $addinFolderPath = Join-Path -Path $lenovoLogSourcePath -ChildPath 'LenovoSystemUpdateAddin'
         New-Item -ItemType 'Directory' -Path $addinFolderPath -Force | Out-Null
         $script:addinFolderPath = $addinFolderPath
+        $logPath = Join-Path -Path $lenovoLogSourcePath -ChildPath 'test.log'
         $script:sleepCount = 0
         $script:onSleep = $null
         Mock -CommandName 'Start-Sleep' -MockWith {
@@ -36,17 +37,17 @@ Describe 'Wait-LenovoUpdateSession' {
     }
 
     It 'ignores an earlier session in the same file' {
-        $logPath = Join-Path -Path $script:addinFolderPath -ChildPath 'LenovoSystemUpdateAddin_old.log'
-        Add-SessionLogText -Path $logPath -Line $script:startLine, $script:endLine
+        $addinLogPath = Join-Path -Path $script:addinFolderPath -ChildPath 'LenovoSystemUpdateAddin_old.log'
+        Add-SessionLogText -Path $addinLogPath -Line $script:startLine, $script:endLine
         $offset = Get-LenovoSessionLogOffset
         Wait-LenovoUpdateSession -LogOffset $offset -TimeoutMinutes 10 | Should -BeFalse
     }
 
     It 'waits until the end line appears' {
-        $logPath = Join-Path -Path $script:addinFolderPath -ChildPath 'LenovoSystemUpdateAddin_a.log'
+        $addinLogPath = Join-Path -Path $script:addinFolderPath -ChildPath 'LenovoSystemUpdateAddin_a.log'
         $offset = Get-LenovoSessionLogOffset
-        Add-SessionLogText -Path $logPath -Line $script:startLine
-        $script:growingLogPath = $logPath
+        Add-SessionLogText -Path $addinLogPath -Line $script:startLine
+        $script:growingLogPath = $addinLogPath
         $script:onSleep = {
             param($count)
             if ($count -eq 3) { Add-SessionLogText -Path $script:growingLogPath -Line $script:endLine }
@@ -59,21 +60,37 @@ Describe 'Wait-LenovoUpdateSession' {
         $offset = Get-LenovoSessionLogOffset
         Wait-LenovoUpdateSession -LogOffset $offset -TimeoutMinutes 120 | Should -BeFalse
         Should -Invoke -CommandName 'Start-Sleep' -Times 30 -Exactly
+        Test-Path -LiteralPath $logPath | Should -BeFalse
+    }
+
+    It 'logs every 5 minutes that the session is still running' {
+        $offset = Get-LenovoSessionLogOffset
+        $script:growingLogPath = Join-Path -Path $script:addinFolderPath -ChildPath 'LenovoSystemUpdateAddin_a.log'
+        Add-SessionLogText -Path $script:growingLogPath -Line $script:startLine
+        $script:onSleep = {
+            param($count)
+            if ($count -eq 65) { Add-SessionLogText -Path $script:growingLogPath -Line $script:endLine }
+        }
+        Wait-LenovoUpdateSession -LogOffset $offset -TimeoutMinutes 120 | Should -BeTrue
+        $line = @(Get-Content -LiteralPath $logPath)
+        $line.Count | Should -Be 2
+        $line[0] | Should -Match '\[INFO\].*still working after 5 minutes.*Do not restart'
+        $line[1] | Should -Match '\[INFO\].*still working after 10 minutes.*Do not restart'
     }
 
     It 'gives up at the timeout when the session never ends' {
-        $logPath = Join-Path -Path $script:addinFolderPath -ChildPath 'LenovoSystemUpdateAddin_a.log'
+        $addinLogPath = Join-Path -Path $script:addinFolderPath -ChildPath 'LenovoSystemUpdateAddin_a.log'
         $offset = Get-LenovoSessionLogOffset
-        Add-SessionLogText -Path $logPath -Line $script:startLine
+        Add-SessionLogText -Path $addinLogPath -Line $script:startLine
         Wait-LenovoUpdateSession -LogOffset $offset -TimeoutMinutes 10 | Should -BeFalse
         Should -Invoke -CommandName 'Start-Sleep' -Times 60 -Exactly
     }
 
     It 'reads a log that another process has open for writing' {
-        $logPath = Join-Path -Path $script:addinFolderPath -ChildPath 'LenovoSystemUpdateAddin_a.log'
+        $addinLogPath = Join-Path -Path $script:addinFolderPath -ChildPath 'LenovoSystemUpdateAddin_a.log'
         $offset = Get-LenovoSessionLogOffset
         $stream = [System.IO.FileStream]::new(
-            $logPath,
+            $addinLogPath,
             [System.IO.FileMode]::Create,
             [System.IO.FileAccess]::Write,
             [System.IO.FileShare]::ReadWrite
@@ -92,14 +109,18 @@ Describe 'Wait-LenovoUpdateSession' {
     }
 
     It 'reads a file again from the start when it is shorter than its offset' {
-        $logPath = Join-Path -Path $script:addinFolderPath -ChildPath 'LenovoSystemUpdateAddin_a.log'
-        Add-SessionLogText -Path $logPath -Line $script:startLine, $script:endLine
-        $offset = @{ $logPath = 1000000 }
+        $addinLogPath = Join-Path -Path $script:addinFolderPath -ChildPath 'LenovoSystemUpdateAddin_a.log'
+        Add-SessionLogText -Path $addinLogPath -Line $script:startLine, $script:endLine
+        $offset = @{ $addinLogPath = 1000000 }
         Wait-LenovoUpdateSession -LogOffset $offset -TimeoutMinutes 10 | Should -BeTrue
     }
 }
 
 Describe 'Get-LenovoSessionLogOffset' {
+    BeforeEach {
+        $logPath = Join-Path -Path $TestDrive -ChildPath "$([guid]::NewGuid()).log"
+    }
+
     It 'returns an empty offset table when the log folder does not exist' {
         $lenovoLogSourcePath = Join-Path -Path $TestDrive -ChildPath 'missing'
         $offset = $null
@@ -111,11 +132,11 @@ Describe 'Get-LenovoSessionLogOffset' {
         $lenovoLogSourcePath = Join-Path -Path $TestDrive -ChildPath ([guid]::NewGuid().ToString())
         $addinFolderPath = Join-Path -Path $lenovoLogSourcePath -ChildPath 'LenovoSystemUpdateAddin'
         New-Item -ItemType 'Directory' -Path $addinFolderPath -Force | Out-Null
-        $logPath = Join-Path -Path $addinFolderPath -ChildPath 'LenovoSystemUpdateAddin_a.log'
-        [System.IO.File]::WriteAllBytes($logPath, [byte[]](1..7))
+        $addinLogPath = Join-Path -Path $addinFolderPath -ChildPath 'LenovoSystemUpdateAddin_a.log'
+        [System.IO.File]::WriteAllBytes($addinLogPath, [byte[]](1..7))
         $offset = Get-LenovoSessionLogOffset
         $offset.Count | Should -Be 1
-        $offset[$logPath] | Should -Be 7
+        $offset[$addinLogPath] | Should -Be 7
     }
 }
 
@@ -123,13 +144,14 @@ Describe 'Get-LenovoSessionLogOffset with open files' {
     BeforeEach {
         $lenovoLogSourcePath = Join-Path -Path $TestDrive -ChildPath ([guid]::NewGuid().ToString())
         $script:openFolderPath = Join-Path -Path $lenovoLogSourcePath -ChildPath 'LenovoSystemUpdateAddin'
+        $logPath = Join-Path -Path $lenovoLogSourcePath -ChildPath 'test.log'
         New-Item -ItemType 'Directory' -Path $script:openFolderPath -Force | Out-Null
     }
 
     It 'returns the real length while another handle has just appended and flushed data' {
-        $logPath = Join-Path -Path $script:openFolderPath -ChildPath 'LenovoSystemUpdateAddin_a.log'
+        $addinLogPath = Join-Path -Path $script:openFolderPath -ChildPath 'LenovoSystemUpdateAddin_a.log'
         $stream = [System.IO.FileStream]::new(
-            $logPath,
+            $addinLogPath,
             [System.IO.FileMode]::Create,
             [System.IO.FileAccess]::Write,
             [System.IO.FileShare]::ReadWrite
@@ -139,7 +161,7 @@ Describe 'Get-LenovoSessionLogOffset with open files' {
             $stream.Write($bytes, 0, $bytes.Length)
             $stream.Flush()
             $offset = Get-LenovoSessionLogOffset
-            $offset[$logPath] | Should -Be 200
+            $offset[$addinLogPath] | Should -Be 200
         }
         finally {
             $stream.Dispose()

@@ -112,6 +112,8 @@ $lenovoSessionEndText = 'SystemUpdate_DoAutoUpdate auto update end!'
 $lenovoProxyPattern = 'Proxy connection found:(https?://\S+)'
 $lenovoSessionPollSeconds = 10
 $lenovoSessionStartMinutes = 5
+# While a session runs, the log says so this often. A silent log looks like a stopped script.
+$lenovoSessionReportMinutes = 5
 $lenovoScanMinutes = 30
 $lenovoUpdateMinutes = 120
 # SU Helper reboot types that are allowed (reported, never performed) and the package types without BIOS.
@@ -1898,6 +1900,7 @@ function Wait-LenovoUpdateSession {
     start line has appeared and there are as many end lines as start lines. It gives up when no start line
     has appeared after $lenovoSessionStartMinutes, or when the session has not ended after TimeoutMinutes.
     Only the number of polls is counted. A file that cannot be read counts as nothing new in that poll.
+    Once the session has started, it logs every $lenovoSessionReportMinutes that Lenovo is still working.
     The timestamps in the logs depend on the Windows language and are never parsed.
 
     .PARAMETER LogOffset
@@ -1927,6 +1930,7 @@ function Wait-LenovoUpdateSession {
 
     $startPollLimit = [int][math]::Ceiling($lenovoSessionStartMinutes * 60 / $lenovoSessionPollSeconds)
     $totalPollLimit = [int][math]::Ceiling($TimeoutMinutes * 60 / $lenovoSessionPollSeconds)
+    $reportPollCount = [int][math]::Ceiling($lenovoSessionReportMinutes * 60 / $lenovoSessionPollSeconds)
     $startPattern = [regex]::Escape($lenovoSessionStartText)
     $endPattern = [regex]::Escape($lenovoSessionEndText)
     $utf8 = [System.Text.UTF8Encoding]::new($false)
@@ -1991,6 +1995,12 @@ function Wait-LenovoUpdateSession {
         }
         Start-Sleep -Seconds $lenovoSessionPollSeconds
         $pollCount++
+        if ($startCount -gt 0 -and $pollCount % $reportPollCount -eq 0) {
+            $waitedMinutes = [int]($pollCount * $lenovoSessionPollSeconds / 60)
+            Write-UpdateLog -Level 'INFO' -Message (
+                "Lenovo is still working after $waitedMinutes minutes. Do not restart the computer yet."
+            )
+        }
     }
 }
 
@@ -2961,6 +2971,11 @@ try {
     $runType = if ($script:isDeploymentRun) { 'deployment' } else { 'scheduled/saved copy' }
     Write-UpdateLog -Level 'INFO' -Message "UpdateFirmware started. Computer: $computerName. Run type: $runType"
     Write-UpdateLog -Level 'INFO' -Message "Detected vendor: $vendor"
+    # When the previous run stops in the middle of the log, this shows whether a restart cut it off.
+    $operatingSystem = Get-CimInstance -ClassName 'Win32_OperatingSystem' -ErrorAction 'SilentlyContinue'
+    Write-UpdateLog -Level 'INFO' -Message (
+        'Last restart of the computer: {0:yyyy-MM-dd HH:mm:ss}' -f $operatingSystem.LastBootUpTime
+    )
 
     Install-PermanentFile -Vendor $vendor
     Initialize-BiosPassword

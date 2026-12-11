@@ -119,6 +119,10 @@ Describe 'Main block wiring' {
         }
     }
 
+    It 'logs the last restart of the computer, which explains a run that was cut off' {
+        $mainTry.Body.Extent.Text | Should -Match "'Last restart of the computer: \{0:yyyy-MM-dd HH:mm:ss\}' -f"
+    }
+
     Context 'Vendor branches' {
         It 'keeps the Dell branch' {
             Get-BranchBody -Ast $mainTry.Body -ConditionText "'Dell'" -AfterOffset $branchStart |
