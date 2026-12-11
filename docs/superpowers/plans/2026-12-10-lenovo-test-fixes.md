@@ -315,20 +315,23 @@ Add to `LenovoUpdate.Tests.ps1`, with `Install-LenovoBiosUpdate` mocked in `Befo
 
 ---
 
-### Task 7: Second test on the ThinkPad (owner, manual)
+### Task 7: Test on the ThinkPad (owner, manual)
 
 Not for an agent. Main must not be deployed to Lenovo computers before this passes.
 
-Result of 2026-12-11: the Vantage app was removed, Lenovo's schedule stayed off and drivers were installed. **No BIOS was staged**, because Lenovo had deleted the package descriptor before the script read it. That is fixed now. Repeat all steps with the current `main`.
+Result of 2026-12-11: the Vantage app was removed, Lenovo's schedule stayed off and drivers were installed. **No BIOS was staged**, because Lenovo had deleted the package descriptor before the script read it. That is fixed now.
 
-- [ ] **Step 1: Prepare.** Save all work, plug in the charger, and have the BitLocker recovery key at hand. Copy the script with the real password and the `LenovoCommercialVantage\` folder to the laptop. Earlier versions left extra files in `C:\Temp`; delete them once:
+For the third test, follow the steps below with the current `main`. The order has changed: the updates, including the BIOS, now run as SYSTEM, like in daily use. If the BIOS were installed by hand first, the SYSTEM run would have no BIOS left to download, and the proxy would not be tested.
+
+- [ ] **Step 1: Prepare.** Save all work and have the BitLocker recovery key at hand. Copy the script with the real password and the `LenovoCommercialVantage\` folder to the laptop. Earlier versions left extra files in `C:\Temp`; delete them once:
 
 ```powershell
 Remove-Item -Path "C:\Temp\$env:COMPUTERNAME-*" -Exclude "$env:COMPUTERNAME-UpdateFirmware.log"
 ```
 
-- [ ] **Step 2: Run the script** from an elevated PowerShell. Stay with the laptop. **It must not restart by itself.** If it does, stop the rollout: `winuptp.exe -s` restarts the computer, and the BIOS step must be redesigned.
-- [ ] **Step 3: Check before restarting.** First wait until the log says `UpdateFirmware completed` or shows an `[ERROR]` line. This can take up to two hours. Don't restart before that.
+- [ ] **Step 2: Save the new version without updating.** Unplug the charger, and any dock or screen that charges the laptop. Run the script from an elevated PowerShell. It saves the new copy and the task, and postpones the updates because there is no AC power. Expected: the log says `Updates were deferred` and then `UpdateFirmware completed`.
+- [ ] **Step 3: Run the updates as SYSTEM.** Plug in the charger. The battery must be at least 50% full. Delete `C:\ProgramData\Manufacturer-Updates\LastSuccess.txt` if it exists, so that the run is due. Then start the task `ManufacturerFirmwareUpdates` in Task Scheduler. Stay with the laptop. **It must not restart by itself.** If it does, stop the rollout: `winuptp.exe -s` restarts the computer, and the BIOS step must be redesigned.
+- [ ] **Step 4: Check before restarting.** First wait until this second run has ended: after its `Run type: scheduled/saved copy` line, the log says `UpdateFirmware completed` or shows an `[ERROR]` line. This can take over two hours. Don't restart before that.
 
 ```powershell
 Get-Date
@@ -337,11 +340,11 @@ Select-String -Path 'C:\ProgramData\Lenovo\Vantage\AddinData\LenovoSystemUpdateA
 Get-AppxPackage -AllUsers -Name 'E046963F.*' | Select-Object -Property Name
 Get-CimInstance -Namespace 'root\Lenovo' -ClassName 'Lenovo_Updates' | Select-Object -Property PackageID, Status
 Get-BitLockerVolume -MountPoint 'C:' | Select-Object -Property ProtectionStatus
+Get-CimInstance -ClassName 'Win32_BIOS' | Select-Object -Property SMBIOSBIOSVersion
 ```
 
-Expected: the three `LenovoSystemUpdateAddin` tasks are `Disabled` or missing, `SchedulerAbility` is `OFF`, there is no Vantage app, the drivers are installed and BitLocker is `Off` (suspended). The log says that BIOS update `r0zuj32w` is staged or, as a WARNING, that the staging is unconfirmed (`winuptp.exe` returned 1 or 2).
+Expected: the three `LenovoSystemUpdateAddin` tasks are `Disabled` or missing, `SchedulerAbility` is `OFF`, there is no Vantage app, the drivers are installed and BitLocker is `Off` (suspended). The log says that BIOS update `r0zuj32w` is staged or, as a WARNING, that the staging is unconfirmed (`winuptp.exe` returned 1 or 2). The log also shows that the BIOS download worked and, near the end, `Log copy completed`. This proves that the computer account can reach Lenovo and the log share. The BIOS version is still the old one.
 
-- [ ] **Step 4: Restart** with Start > Restart. Expected: the BIOS updates to 1.38, Windows starts without asking for the recovery key, and `ProtectionStatus` is `On`.
-- [ ] **Step 5: Sign in, wait 20 minutes and repeat the first two checks.** This shows whether the schedule stays off.
-- [ ] **Step 6: Run the saved copy as SYSTEM** by starting the task `ManufacturerFirmwareUpdates` in Task Scheduler. Delete `C:\ProgramData\Manufacturer-Updates\LastSuccess.txt` first so that it is due. This tests the proxy and the log share with the computer account.
+- [ ] **Step 5: Restart** with Start > Restart, not Shut down. Expected: the BIOS updates, Windows starts without asking for the recovery key, and the last two commands show `ProtectionStatus` `On` and BIOS version 1.38.
+- [ ] **Step 6: Sign in, wait 20 minutes and repeat the two schedule checks** (`Get-ScheduledTask` and `Select-String`). This shows whether the schedule stays off.
 - [ ] **Step 7: Collect** `C:\Temp\<PC>-UpdateFirmware.log` and the commands' output, then delete the script copy that contains the password.
