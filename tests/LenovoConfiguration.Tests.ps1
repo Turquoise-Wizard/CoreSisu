@@ -114,6 +114,79 @@ Describe 'Set-LenovoVantageConfiguration' {
     }
 }
 
+Describe 'Write-LenovoVantageStatus' {
+    BeforeEach {
+        $testRootPath = Join-Path -Path 'TestDrive:' -ChildPath ([guid]::NewGuid().ToString())
+        New-Item -ItemType 'Directory' -Path $testRootPath | Out-Null
+        $logPath = Join-Path -Path $testRootPath -ChildPath 'test.log'
+        $lenovoUpdateSchedulePath = Join-Path -Path $testRootPath -ChildPath 'UpdateSchedule.xml'
+        $scheduleXml = @(
+            '<?xml version="1.0" encoding="utf-16"?>'
+            '<SetScheduleRequest>'
+            '  <ScheduleList>'
+            '    <Item name="Frequency" value="Weekly" />'
+            '    <Item name="SchedulerAbility" value="OFF" />'
+            '  </ScheduleList>'
+            '</SetScheduleRequest>'
+        )
+        Set-Content -LiteralPath $lenovoUpdateSchedulePath -Value $scheduleXml -Encoding 'Unicode'
+        $script:scheduledTasks = @(
+            [PSCustomObject]@{ TaskName = 'LenovoSystemUpdateAddin_WeeklyTask'; State = 'Disabled' }
+            [PSCustomObject]@{ TaskName = 'LenovoOtherAddin_DailyTask'; State = 'Ready' }
+        )
+        $script:installedAppNames = @()
+        Mock -CommandName 'Get-ScheduledTask' -MockWith { $script:scheduledTasks }
+        Mock -CommandName 'Get-AppxPackage' -MockWith {
+            if ($Name -in $script:installedAppNames) {
+                [PSCustomObject]@{ Name = $Name }
+            }
+        }
+    }
+
+    It 'logs one INFO line when the schedule is off and no app is installed' {
+        Write-LenovoVantageStatus
+        $line = @(Get-Content -LiteralPath $logPath)
+        $line.Count | Should -Be 1
+        $line[0] | Should -Match '\[INFO\].*schedule OFF, enabled tasks: none, Vantage app: none$'
+    }
+
+    It 'warns when the schedule is on' {
+        $onXml = (Get-Content -LiteralPath $lenovoUpdateSchedulePath -Raw).Replace('value="OFF"', 'value="ON"')
+        Set-Content -LiteralPath $lenovoUpdateSchedulePath -Value $onXml -Encoding 'Unicode'
+        Write-LenovoVantageStatus
+        Get-Content -LiteralPath $logPath -Raw | Should -Match 'WARNING.*schedule ON'
+    }
+
+    It 'warns about an enabled System Update task, also one with a new name' {
+        $script:scheduledTasks = @(
+            [PSCustomObject]@{ TaskName = 'LenovoSystemUpdateAddin_NewTask'; State = 'Ready' }
+        )
+        Write-LenovoVantageStatus
+        Get-Content -LiteralPath $logPath -Raw |
+            Should -Match 'WARNING.*enabled tasks: LenovoSystemUpdateAddin_NewTask,'
+    }
+
+    It 'warns when a Vantage app is installed' {
+        $script:installedAppNames = @('E046963F.LenovoSettingsforEnterprise')
+        Write-LenovoVantageStatus
+        Get-Content -LiteralPath $logPath -Raw |
+            Should -Match 'WARNING.*Vantage app: E046963F\.LenovoSettingsforEnterprise'
+    }
+
+    It 'accepts a computer without the schedule file and without Lenovo tasks' {
+        Remove-Item -LiteralPath $lenovoUpdateSchedulePath
+        $script:scheduledTasks = @()
+        Write-LenovoVantageStatus
+        Get-Content -LiteralPath $logPath -Raw | Should -Match 'INFO.*schedule not created yet'
+    }
+
+    It 'logs a WARNING and does not throw when the state cannot be read' {
+        Mock -CommandName 'Get-AppxPackage' -MockWith { throw 'access denied' }
+        { Write-LenovoVantageStatus } | Should -Not -Throw
+        Get-Content -LiteralPath $logPath -Raw | Should -Match 'WARNING.*could not be checked: access denied'
+    }
+}
+
 Describe 'Enable-LenovoVantageLogging' {
     BeforeEach {
         $testRootPath = Join-Path -Path 'TestDrive:' -ChildPath ([guid]::NewGuid().ToString())

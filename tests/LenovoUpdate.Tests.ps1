@@ -186,6 +186,7 @@ Describe 'Invoke-LenovoUpdate' {
         Mock -CommandName 'Get-LenovoSessionLogOffset' -MockWith { @{} }
         Mock -CommandName 'Wait-LenovoUpdateSession' -MockWith { $true }
         Mock -CommandName 'Set-LenovoVantageConfiguration' -MockWith { }
+        Mock -CommandName 'Write-LenovoVantageStatus' -MockWith { }
         Mock -CommandName 'Get-LenovoPendingUpdate' -MockWith { $script:pendingUpdates }
         Mock -CommandName 'Get-LenovoBiosPackage' -MockWith {
             [PSCustomObject]@{
@@ -321,7 +322,7 @@ Describe 'Invoke-LenovoUpdate' {
         Should -Invoke -CommandName 'Suspend-BitLocker' -Times 0 -Exactly
     }
 
-    It 'waits for the scan before it starts the update' {
+    It 'waits for the scan and switches the schedule off before and after the update' {
         $script:callOrder = [System.Collections.Generic.List[string]]::new()
         Mock -CommandName 'Invoke-NativeProcess' -MockWith {
             if ($ArgumentList -match 'scanonly') {
@@ -335,8 +336,10 @@ Describe 'Invoke-LenovoUpdate' {
             $script:callOrder.Add('wait')
             $true
         }
+        Mock -CommandName 'Set-LenovoVantageConfiguration' -MockWith { $script:callOrder.Add('off') }
+        Mock -CommandName 'Write-LenovoVantageStatus' -MockWith { $script:callOrder.Add('status') }
         Invoke-LenovoUpdate
-        $script:callOrder -join ',' | Should -Be 'scan,wait,update,wait'
+        $script:callOrder -join ',' | Should -Be 'scan,wait,off,update,wait,off,status'
     }
 
     It 'defers without updating when the scan does not finish' {
@@ -376,7 +379,9 @@ Describe 'Invoke-LenovoUpdate' {
         else {
             { Invoke-LenovoUpdate } | Should -Not -Throw
         }
-        Should -Invoke -CommandName 'Set-LenovoVantageConfiguration' -Times 1 -Exactly
+        # Once before the update session and once after it.
+        Should -Invoke -CommandName 'Set-LenovoVantageConfiguration' -Times 2 -Exactly
+        Should -Invoke -CommandName 'Write-LenovoVantageStatus' -Times 1 -Exactly
     }
 
     It 'uses LenovoUpdates when Lenovo_Updates does not exist' {
@@ -845,6 +850,7 @@ Describe 'Invoke-LenovoUpdate with the real list and descriptor files' {
             $true
         }
         Mock -CommandName 'Set-LenovoVantageConfiguration' -MockWith { }
+        Mock -CommandName 'Write-LenovoVantageStatus' -MockWith { }
         Mock -CommandName 'Invoke-WebRequest' -MockWith {
             [System.IO.File]::WriteAllText($OutFile, $testInstallerText)
         }

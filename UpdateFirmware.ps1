@@ -1603,7 +1603,8 @@ function Set-LenovoVantageConfiguration {
     and disables the System Update
     add-in's weekly, monthly and run-once auto-update tasks under $lenovoScheduledTaskPath, so that only this
     script applies updates. The add-in creates the tasks later and re-enables one of them each time it
-    starts, so call this every day and after each update session. A missing file or task is skipped
+    starts, so call this every day and before and after each update session. The call before the session
+    matters when a restart ends the script in the middle of it. A missing file or task is skipped
     silently, a file with no SchedulerAbility item or with the value already OFF is left alone, and a task
     that is already disabled is left alone. A failure is logged as a WARNING and never thrown, so nothing is
     logged when there is nothing to change.
@@ -1663,6 +1664,66 @@ function Set-LenovoVantageConfiguration {
                 "Lenovo scheduled task $taskName could not be disabled: $($errorRecord.Exception.Message)"
             )
         }
+    }
+}
+
+
+function Write-LenovoVantageStatus {
+    <#
+    .SYNOPSIS
+    Logs whether Lenovo's own updates are off and whether a Vantage app is installed.
+
+    .DESCRIPTION
+    Writes one line with the SchedulerAbility value in $lenovoUpdateSchedulePath, the System Update add-in's
+    tasks that are still enabled and the installed packages of $lenovoAppxNames. The level is WARNING when
+    the schedule is not off, a task is enabled or an app is installed. It changes nothing, and a failure is
+    logged as a WARNING and never thrown.
+
+    .EXAMPLE
+    Write-LenovoVantageStatus
+    #>
+    [CmdletBinding()]
+    [OutputType([void])]
+    param()
+
+    try {
+        $scheduleState = 'not created yet'
+        if (Test-Path -LiteralPath $lenovoUpdateSchedulePath -PathType 'Leaf') {
+            $scheduleState = 'unknown'
+            $scheduleText = Get-Content -LiteralPath $lenovoUpdateSchedulePath -Raw -ErrorAction 'Stop'
+            if ($scheduleText -match 'name="SchedulerAbility"\s+value="([^"]*)"') {
+                $scheduleState = $Matches[1]
+            }
+        }
+        # The pattern, not $lenovoScheduledTaskNames, so that a task with a new name is noticed too.
+        $enabledTaskNames = @(
+            Get-ScheduledTask -TaskPath $lenovoScheduledTaskPath -ErrorAction 'SilentlyContinue' |
+                Where-Object { $_.TaskName -like 'LenovoSystemUpdateAddin*' -and $_.State -ne 'Disabled' } |
+                ForEach-Object { $_.TaskName }
+        )
+        $installedAppNames = @(
+            foreach ($appxName in $lenovoAppxNames) {
+                Get-AppxPackage -AllUsers -Name $appxName -ErrorAction 'Stop' | ForEach-Object { $_.Name }
+            }
+        )
+
+        $level = 'INFO'
+        if ($scheduleState -notin 'OFF', 'not created yet' -or
+            $enabledTaskNames.Count -gt 0 -or $installedAppNames.Count -gt 0) {
+            $level = 'WARNING'
+        }
+        $taskText = if ($enabledTaskNames.Count -gt 0) { $enabledTaskNames -join ' and ' } else { 'none' }
+        $appText = if ($installedAppNames.Count -gt 0) { $installedAppNames -join ' and ' } else { 'none' }
+        Write-UpdateLog -Level $level -Message (
+            "Lenovo's own updates after this run: schedule $scheduleState, enabled tasks: $taskText, " +
+            "Vantage app: $appText"
+        )
+    }
+    catch {
+        $errorRecord = $_
+        Write-UpdateLog -Level 'WARNING' -Message (
+            "The state of Lenovo's own updates could not be checked: $($errorRecord.Exception.Message)"
+        )
     }
 }
 
@@ -2481,7 +2542,8 @@ function Invoke-LenovoUpdate {
     Helper's exit code 0 only means that a session was triggered and it returns within seconds, so after
     the scan and after the update Wait-LenovoUpdateSession waits for the add-in's own log to report the
     end of the session before the Lenovo_Updates history is read. Lenovo's own update schedule is
-    switched off again afterwards. Get-LenovoPendingUpdate is read once after the scan: a BIOS package that
+    switched off before the update and again at the end, and the final state is logged.
+    Get-LenovoPendingUpdate is read once after the scan: a BIOS package that
     forces a restart is not installed by SU Helper and does not suspend BitLocker, and a damaged list
     throws before BitLocker is touched. When this run
     suspended BitLocker, it is resumed only when the outcome shows that no BIOS update was staged: the
@@ -2616,6 +2678,8 @@ function Invoke-LenovoUpdate {
             $noBiosStaged = $true
             return
         }
+        # The add-in has created its tasks by now. A restart during the update would skip the finally block.
+        Set-LenovoVantageConfiguration
         $logOffset = Get-LenovoSessionLogOffset
         $updateExitCode = Invoke-NativeProcess @updateParameters
         if ($updateExitCode -eq $lenovoBusyExitCode) {
@@ -2792,6 +2856,7 @@ function Invoke-LenovoUpdate {
             }
         }
         Set-LenovoVantageConfiguration
+        Write-LenovoVantageStatus
     }
 }
 
