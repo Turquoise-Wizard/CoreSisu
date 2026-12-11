@@ -187,8 +187,17 @@ Describe 'Invoke-LenovoUpdate' {
         Mock -CommandName 'Wait-LenovoUpdateSession' -MockWith { $true }
         Mock -CommandName 'Set-LenovoVantageConfiguration' -MockWith { }
         Mock -CommandName 'Get-LenovoPendingUpdate' -MockWith { $script:pendingUpdates }
+        Mock -CommandName 'Get-LenovoBiosPackage' -MockWith {
+            [PSCustomObject]@{
+                PackageID     = $Package.PackageID
+                InstallerName = "$($Package.PackageID).exe"
+                DownloadUri   = "https://download.lenovo.com/pccbbs/mobiles/$($Package.PackageID).exe"
+                Sha256        = '0' * 64
+            }
+        }
         Mock -CommandName 'Install-LenovoBiosUpdate' -MockWith { }
     }
+
     It 'lets a throw from Get-LenovoPendingUpdate through before BitLocker or the update is touched' {
         Mock -CommandName 'Get-LenovoPendingUpdate' -MockWith { throw 'format changed' }
         $script:historyScan = @(New-FakeUpdateRow -PackageID 'bios' -Status 'Available' -Title 'BIOS 1.2')
@@ -537,6 +546,24 @@ Describe 'Invoke-LenovoUpdate' {
             $script:callOrder -join ',' | Should -Be 'wait,wait,stage'
         }
 
+        It 'installs the other updates and reports the error when the BIOS descriptor cannot be read' {
+            Mock -CommandName 'Get-LenovoBiosPackage' -MockWith { throw 'descriptor is broken' }
+            { Invoke-LenovoUpdate } | Should -Throw -ExpectedMessage '*descriptor is broken*'
+            Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 1 -Exactly -ParameterFilter {
+                $ArgumentList -eq '-autoupdate -reboottype 0,3,5 -noreboot'
+            }
+            Should -Invoke -CommandName 'Install-LenovoBiosUpdate' -Times 0 -Exactly
+            $log = Get-Content -LiteralPath $logPath -Raw
+            $log | Should -Match 'WARNING.*r0zuj32w.*descriptor is broken'
+            $log | Should -Not -Match 'was not installed'
+        }
+
+        It 'stages nothing when the BIOS does not use winuptp' {
+            Mock -CommandName 'Get-LenovoBiosPackage' -MockWith { }
+            { Invoke-LenovoUpdate } | Should -Not -Throw
+            Should -Invoke -CommandName 'Install-LenovoBiosUpdate' -Times 0 -Exactly
+        }
+
         It 'stages the BIOS even when a driver failed' {
             $script:historyScan = @(
                 New-FakeUpdateRow -PackageID 'bad' -Status 'Available'
@@ -798,7 +825,7 @@ Describe 'Invoke-LenovoUpdate' {
     }
 }
 
-Describe 'Invoke-LenovoUpdate with the real update list' {
+Describe 'Invoke-LenovoUpdate with the real list and descriptor files' {
     BeforeEach {
         $testRootPath = Join-Path -Path 'TestDrive:' -ChildPath ([guid]::NewGuid().ToString())
         New-Item -ItemType 'Directory' -Path $testRootPath | Out-Null
@@ -807,17 +834,26 @@ Describe 'Invoke-LenovoUpdate with the real update list' {
         $logFolderPath = $testRootPath
         $lenovoLogSourcePath = Join-Path -Path $testRootPath -ChildPath 'VantageLogs'
         $lenovoSessionPath = Join-Path -Path $testRootPath -ChildPath 'session'
-        New-Item -ItemType 'Directory' -Path $lenovoSessionPath | Out-Null
+        $lenovoBiosFolderPath = Join-Path -Path $testRootPath -ChildPath 'LenovoBios'
+        $lenovoBiosMarkerPath = Join-Path -Path $testRootPath -ChildPath 'LenovoBiosStaged.json'
         $suHelperPath = 'C:\Fake\suhelper.exe'
         $script:retryNeeded = $false
         $script:vendorRestartRequired = $false
         $script:historyCalls = 0
+        $script:waitCalls = 0
+
+        $script:biosFilesPath = Join-Path -Path $lenovoSessionPath -ChildPath 'Repository\r0zuj32w'
+        New-Item -ItemType 'Directory' -Path $script:biosFilesPath -Force | Out-Null
+        $descriptorPath = Join-Path -Path $script:biosFilesPath -ChildPath 'r0zuj32w_2_.xml'
+        Write-TestBiosDescriptor -Path $descriptorPath
         $listPath = Join-Path -Path $lenovoSessionPath -ChildPath 'UpdateTaskList.xml'
         $packageList = @(
             @{ PackageID = 'drv1'; PackageType = 'Driver'; PackageRebootType = 'RebootRequested' }
             @{
                 PackageID = 'r0zuj32w'; PackageType = 'Bios'; PackageRebootType = 'RebootForced'
-                PackageDesc = 'BIOS Update'
+                PackageDesc = 'BIOS Update Utility - 10/11'; PackageVersion = '1.38'
+                ReadmeUrl = 'https://download.lenovo.com/pccbbs/mobiles/r0zuj32w.html'
+                PackageDescPath = $descriptorPath
             }
         )
         Write-TestTaskList -Path $listPath -Package $packageList
@@ -825,33 +861,45 @@ Describe 'Invoke-LenovoUpdate with the real update list' {
         Mock -CommandName 'Get-CimClass' -MockWith { }
         Mock -CommandName 'Get-CimInstance' -MockWith {
             $script:historyCalls++
-            if ($script:historyCalls -eq 1) {
-                return @(
-                    New-FakeUpdateRow -PackageID 'drv1' -Status 'Applicable'
-                    New-FakeUpdateRow -PackageID 'r0zuj32w' -Status 'Applicable' -Title 'BIOS 1.3'
-                )
-            }
-            @(
-                New-FakeUpdateRow -PackageID 'drv1' -Status 'InstallSuccess'
-                New-FakeUpdateRow -PackageID 'r0zuj32w' -Status 'Applicable' -Title 'BIOS 1.3'
-            )
+            $driverStatus = if ($script:historyCalls -eq 1) { 'Applicable' } else { 'InstallSuccess' }
+            New-FakeUpdateRow -PackageID 'drv1' -Status $driverStatus
+            New-FakeUpdateRow -PackageID 'r0zuj32w' -Status 'Applicable' -Title 'BIOS Update Utility - 10/11'
         }
-        Mock -CommandName 'Invoke-NativeProcess' -MockWith { 0 }
+        Mock -CommandName 'Get-LenovoSessionLogOffset' -MockWith { @{} }
+        # As on a real ThinkPad: the update session deletes the files of each package that it does not install.
+        Mock -CommandName 'Wait-LenovoUpdateSession' -MockWith {
+            $script:waitCalls++
+            if ($script:waitCalls -eq 2) {
+                Remove-Item -LiteralPath $script:biosFilesPath -Recurse -Force
+            }
+            $true
+        }
+        Mock -CommandName 'Set-LenovoVantageConfiguration' -MockWith { }
+        Mock -CommandName 'Invoke-WebRequest' -MockWith {
+            [System.IO.File]::WriteAllText($OutFile, $testInstallerText)
+        }
+        Mock -CommandName 'Invoke-NativeProcess' -MockWith {
+            if ($ArgumentList -match '/DIR="([^"]+)"') {
+                New-Item -ItemType 'Directory' -Path $Matches[1] -Force | Out-Null
+                [System.IO.File]::WriteAllText((Join-Path -Path $Matches[1] -ChildPath 'winuptp.exe'), 'x')
+            }
+            return 0
+        }
+        Mock -CommandName 'Test-InstallerSignature' -MockWith { }
+        Mock -CommandName 'Test-BiosUpdatePower' -MockWith { $true }
         Mock -CommandName 'Get-BitLockerVolume' -MockWith { [PSCustomObject]@{ ProtectionStatus = 'On' } }
         Mock -CommandName 'Suspend-BitLocker' -MockWith { }
         Mock -CommandName 'Resume-BitLocker' -MockWith { }
-        Mock -CommandName 'Get-LenovoSessionLogOffset' -MockWith { @{} }
-        Mock -CommandName 'Wait-LenovoUpdateSession' -MockWith { $true }
-        Mock -CommandName 'Set-LenovoVantageConfiguration' -MockWith { }
-        Mock -CommandName 'Install-LenovoBiosUpdate' -MockWith { }
     }
 
-    It 'stages the forced-restart BIOS from the list file and reports the driver restart' {
-        Invoke-LenovoUpdate
-        Should -Invoke -CommandName 'Install-LenovoBiosUpdate' -Times 1 -Exactly -ParameterFilter {
-            $Package.PackageID -eq 'r0zuj32w' -and $Package.PackageType -eq 'Bios'
+    It 'stages the BIOS although the update session has deleted its descriptor' {
+        { Invoke-LenovoUpdate } | Should -Not -Throw
+        Test-Path -LiteralPath $script:biosFilesPath | Should -BeFalse
+        Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 1 -Exactly -ParameterFilter {
+            $FilePath -like '*winuptp.exe' -and $ArgumentList -ceq '-s'
         }
-        Should -Invoke -CommandName 'Suspend-BitLocker' -Times 0 -Exactly
+        (Get-Content -LiteralPath $lenovoBiosMarkerPath -Raw | ConvertFrom-Json).PackageID |
+            Should -Be 'r0zuj32w'
         $script:vendorRestartRequired | Should -BeTrue
         $script:retryNeeded | Should -BeFalse
     }

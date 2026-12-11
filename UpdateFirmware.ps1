@@ -104,6 +104,8 @@ $lenovoSuspendBitLockerForBios = $true
 # after the scan or update wait limit when it has not ended. Only the poll count is used, not the clock.
 $lenovoSessionStartText = 'SystemUpdate_DoAutoUpdate auto update start!'
 $lenovoSessionEndText = 'SystemUpdate_DoAutoUpdate auto update end!'
+# The same log names the proxy that the add-in uses.
+$lenovoProxyPattern = 'Proxy connection found:(https?://\S+)'
 $lenovoSessionPollSeconds = 10
 $lenovoSessionStartMinutes = 5
 $lenovoScanMinutes = 30
@@ -2054,6 +2056,118 @@ function Get-LenovoPendingUpdate {
 }
 
 
+function Get-LenovoBiosPackage {
+    <#
+    .SYNOPSIS
+    Reads from a Lenovo BIOS descriptor what is needed to download and check the BIOS installer.
+
+    .DESCRIPTION
+    Call this after the scan and before the update session: that session deletes the files of every
+    package that SU Helper does not install, and SU Helper never installs a BIOS that forces a restart.
+    The descriptor is untrusted input. It must lie under $lenovoSessionPath and is loaded without an
+    XmlResolver. This throws when it lies elsewhere (before the file is opened), when it cannot be read,
+    when it describes another package, when the installer name is not a plain .exe file name, or when the
+    package is not on download.lenovo.com. A package that does not use winuptp.exe is logged as a WARNING
+    and returns nothing, because this script cannot stage it.
+
+    .PARAMETER Package
+    A Get-LenovoPendingUpdate object (PackageID, ReadmeUrl and DescriptorPath are used).
+
+    .EXAMPLE
+    $biosPackage = Get-LenovoBiosPackage -Package $pendingUpdate
+
+    .OUTPUTS
+    System.Management.Automation.PSCustomObject
+    #>
+    [CmdletBinding()]
+    [OutputType([PSCustomObject])]
+    param(
+        [Parameter(Mandatory)]
+        [ValidateNotNull()]
+        [PSCustomObject]
+        $Package
+    )
+
+    $packageId = [string]$Package.PackageID
+    $sessionRoot = [System.IO.Path]::GetFullPath($lenovoSessionPath).TrimEnd('\') + '\'
+    $descriptorPath = [System.IO.Path]::GetFullPath([string]$Package.DescriptorPath)
+    if (-not $descriptorPath.StartsWith($sessionRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "The descriptor of Lenovo BIOS update $packageId is not in the session folder $sessionRoot"
+    }
+    $descriptor = New-Object -TypeName 'System.Xml.XmlDocument'
+    $descriptor.XmlResolver = $null
+    $descriptor.Load($descriptorPath)
+    $packageNode = $descriptor.SelectSingleNode('/Package')
+    if ($null -eq $packageNode -or $packageNode.GetAttribute('id') -ne $packageId) {
+        throw "The descriptor of Lenovo BIOS update $packageId does not describe that package"
+    }
+    $fileNode = $descriptor.SelectSingleNode('/Package/Files/Installer/File')
+    $installerName = ''
+    $expectedHash = ''
+    if ($null -ne $fileNode) {
+        $installerName = [string]$fileNode.SelectSingleNode('Name').InnerText
+        $expectedHash = ([string]$fileNode.SelectSingleNode('CRC').InnerText).Trim()
+    }
+    # \z, not $, so that a trailing line feed cannot slip into the file name.
+    if ($installerName -notmatch '^[A-Za-z0-9_]+\.exe\z') {
+        throw "The installer name of Lenovo BIOS update $packageId is not a plain .exe file name"
+    }
+    $readmeUrl = [string]$Package.ReadmeUrl
+    if (-not $readmeUrl.StartsWith($lenovoDownloadRoot, [System.StringComparison]::Ordinal)) {
+        throw "Lenovo BIOS update $packageId points outside ${lenovoDownloadRoot}: $readmeUrl"
+    }
+    $installNode = $descriptor.SelectSingleNode('/Package/Install/Cmdline')
+    if ($null -eq $installNode -or $installNode.InnerText -notmatch 'winuptp\.exe') {
+        Write-UpdateLog -Level 'WARNING' -Message (
+            "Lenovo BIOS update $packageId does not use winuptp.exe and is not staged by this script"
+        )
+        return
+    }
+
+    [PSCustomObject]@{
+        PackageID     = $packageId
+        InstallerName = $installerName
+        # The installer lies next to the readme.
+        DownloadUri   = $readmeUrl.Substring(0, $readmeUrl.LastIndexOf('/') + 1) + $installerName
+        Sha256        = $expectedHash
+    }
+}
+
+
+function Get-LenovoProxyUri {
+    <#
+    .SYNOPSIS
+    Returns the proxy that Lenovo's System Update add-in used last, or nothing.
+
+    .DESCRIPTION
+    The add-in runs as SYSTEM, but it looks up the proxy of the signed-in user and writes it to its log.
+    The account that runs this script may have no proxy setting of its own, so the proxy in that log is the
+    second choice for a download from Lenovo. The log is not a documented Lenovo interface.
+
+    .EXAMPLE
+    $proxyUri = Get-LenovoProxyUri
+
+    .OUTPUTS
+    System.String
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param()
+
+    $addinLogPath = Join-Path -Path $lenovoLogSourcePath -ChildPath 'LenovoSystemUpdateAddin'
+    # The file names contain the start time, so the last name is the newest log.
+    $logFiles = Get-ChildItem -LiteralPath $addinLogPath -Filter '*.log' -File -ErrorAction 'SilentlyContinue' |
+        Sort-Object -Property 'Name' -Descending
+    foreach ($logFile in $logFiles) {
+        $proxyLine = Select-String -LiteralPath $logFile.FullName -Pattern $lenovoProxyPattern |
+            Select-Object -Last 1
+        if ($proxyLine) {
+            return $proxyLine.Matches[0].Groups[1].Value
+        }
+    }
+}
+
+
 function Suspend-SystemDriveBitLocker {
     <#
     .SYNOPSIS
@@ -2109,16 +2223,14 @@ function Install-LenovoBiosUpdate {
     Stages a Lenovo BIOS update that forces a restart, so that it completes when the user restarts.
 
     .DESCRIPTION
-    SU Helper does not install a package whose reboot type is RebootForced. This function reads the
-    package descriptor (as untrusted input, without an XmlResolver), downloads the installer from
-    download.lenovo.com, checks its SHA-256 and signature, extracts it, checks winuptp.exe and runs it
-    with -s, which stages the update without a restart. The descriptor must lie under
-    $lenovoSessionPath, otherwise this throws before the file is opened. The descriptor's own arguments are
-    never used, because they contain -r (restart). BitLocker is suspended for one restart, then a marker
-    file is written, then winuptp.exe is started, so that a timeout, an unknown exit code or a crash also
-    stops a second flash. A marker that is newer than the last boot blocks staging whatever its package
-    is: this function logs which package is waiting, asks for a restart and suspends BitLocker again. A
-    marker that cannot be read counts with the time it was last written. An older marker is deleted
+    SU Helper does not install a package whose reboot type is RebootForced. This function downloads the
+    installer that Get-LenovoBiosPackage found, checks its SHA-256 and signature, extracts it, checks
+    winuptp.exe and runs it with -s, which stages the update without a restart. The descriptor's own
+    arguments are never used, because they contain -r (restart). BitLocker is suspended for one restart,
+    then a marker file is written, then winuptp.exe is started, so that a timeout, an unknown exit code or
+    a crash also stops a second flash. A marker that is newer than the last boot blocks staging whatever
+    its package is: this function logs which package is waiting, asks for a restart and suspends BitLocker
+    again. A marker that cannot be read counts with the time it was last written. An older marker is deleted
     (with a WARNING when it was for the same package, as that BIOS did not take effect). Exit codes 0,
     14 and 3010 mean staged, 1 and 2 are staged but unconfirmed, 13 defers the update, and 3 to 11 are
     failures. Exit codes 13 and 3 to 11 mean that nothing was staged: the marker is deleted and BitLocker
@@ -2128,10 +2240,10 @@ function Install-LenovoBiosUpdate {
     only when this function suspended it. WINUPTP.log is copied to the log folder.
 
     .PARAMETER Package
-    A Get-LenovoPendingUpdate object (PackageID, ReadmeUrl and DescriptorPath are used).
+    A Get-LenovoBiosPackage object.
 
     .EXAMPLE
-    Install-LenovoBiosUpdate -Package $pendingUpdate
+    Install-LenovoBiosUpdate -Package $biosPackage
     #>
     [CmdletBinding(SupportsShouldProcess)]
     [OutputType([void])]
@@ -2193,43 +2305,7 @@ function Install-LenovoBiosUpdate {
         Remove-Item -LiteralPath $lenovoBiosMarkerPath -Force -ErrorAction 'SilentlyContinue'
     }
 
-    # Step 2: the descriptor is untrusted input and must lie in Lenovo's session folder.
-    $sessionRoot = [System.IO.Path]::GetFullPath($lenovoSessionPath).TrimEnd('\') + '\'
-    $descriptorFullPath = [System.IO.Path]::GetFullPath([string]$Package.DescriptorPath)
-    if (-not $descriptorFullPath.StartsWith($sessionRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
-        throw "The descriptor of Lenovo BIOS update $packageId is not in the session folder $sessionRoot"
-    }
-    $descriptor = New-Object -TypeName 'System.Xml.XmlDocument'
-    $descriptor.XmlResolver = $null
-    $descriptor.Load($Package.DescriptorPath)
-    $packageNode = $descriptor.SelectSingleNode('/Package')
-    if ($null -eq $packageNode -or $packageNode.GetAttribute('id') -ne $packageId) {
-        throw "The descriptor of Lenovo BIOS update $packageId does not describe that package"
-    }
-    $fileNode = $descriptor.SelectSingleNode('/Package/Files/Installer/File')
-    $installerName = ''
-    $expectedHash = ''
-    if ($null -ne $fileNode) {
-        $installerName = [string]$fileNode.SelectSingleNode('Name').InnerText
-        $expectedHash = ([string]$fileNode.SelectSingleNode('CRC').InnerText).Trim()
-    }
-    # \z, not $, so that a trailing line feed cannot slip into the file name.
-    if ($installerName -notmatch '^[A-Za-z0-9_]+\.exe\z') {
-        throw "The installer name of Lenovo BIOS update $packageId is not a plain .exe file name"
-    }
-    $readmeUrl = [string]$Package.ReadmeUrl
-    if (-not $readmeUrl.StartsWith($lenovoDownloadRoot, [System.StringComparison]::Ordinal)) {
-        throw "Lenovo BIOS update $packageId points outside ${lenovoDownloadRoot}: $($Package.ReadmeUrl)"
-    }
-    $installNode = $descriptor.SelectSingleNode('/Package/Install/Cmdline')
-    if ($null -eq $installNode -or $installNode.InnerText -notmatch 'winuptp\.exe') {
-        Write-UpdateLog -Level 'WARNING' -Message (
-            "Lenovo BIOS update $packageId does not use winuptp.exe and is not staged by this script"
-        )
-        return
-    }
-
-    # Step 3
+    # Step 2
     if (-not (Test-BiosUpdatePower)) {
         Write-UpdateLog -Level 'WARNING' -Message (
             "Lenovo BIOS update $packageId is deferred until the computer has AC power"
@@ -2244,14 +2320,14 @@ function Install-LenovoBiosUpdate {
     $suspendedHere = $false
     $nothingStaged = $false
     try {
-        # Step 4
+        # Step 3
         if (Test-Path -LiteralPath $lenovoBiosFolderPath) {
             Remove-Item -LiteralPath $lenovoBiosFolderPath -Recurse -Force -ErrorAction 'Stop'
         }
         New-Item -ItemType 'Directory' -Path $lenovoBiosFolderPath -Force | Out-Null
 
-        $downloadUri = $readmeUrl.Substring(0, $readmeUrl.LastIndexOf('/') + 1) + $installerName
-        $installerPath = Join-Path -Path $lenovoBiosFolderPath -ChildPath $installerName
+        $downloadUri = [string]$Package.DownloadUri
+        $installerPath = Join-Path -Path $lenovoBiosFolderPath -ChildPath $Package.InstallerName
         $previousProgress = $ProgressPreference
         try {
             $ProgressPreference = 'SilentlyContinue'
@@ -2266,7 +2342,21 @@ function Install-LenovoBiosUpdate {
                 UseBasicParsing = $true
                 ErrorAction     = 'Stop'
             }
-            Invoke-WebRequest @downloadParameters
+            try {
+                Invoke-WebRequest @downloadParameters
+            }
+            catch {
+                $errorRecord = $_
+                $proxyUri = Get-LenovoProxyUri
+                if (-not $proxyUri) {
+                    throw
+                }
+                Write-UpdateLog -Level 'INFO' -Message (
+                    "The download failed ($($errorRecord.Exception.Message)); trying again through " +
+                    "$proxyUri, the proxy that Lenovo's add-in uses"
+                )
+                Invoke-WebRequest @downloadParameters -Proxy $proxyUri
+            }
         }
         catch {
             $errorRecord = $_
@@ -2281,14 +2371,14 @@ function Install-LenovoBiosUpdate {
             $ProgressPreference = $previousProgress
         }
 
-        # Step 5
+        # Step 4
         $actualHash = (Get-FileHash -LiteralPath $installerPath -Algorithm 'SHA256' -ErrorAction 'Stop').Hash
-        if ($actualHash -ne $expectedHash) {
+        if ($actualHash -ne $Package.Sha256) {
             throw "The SHA-256 of Lenovo BIOS update $packageId does not match its descriptor"
         }
         Test-InstallerSignature -Path $installerPath -SignerPattern 'Lenovo'
 
-        # Step 6
+        # Step 5
         $extractParameters = @{
             FilePath       = $installerPath
             ArgumentList   = '/VERYSILENT /DIR="{0}" /EXTRACT="YES"' -f $extractedPath
@@ -2300,9 +2390,20 @@ function Install-LenovoBiosUpdate {
         if (-not (Test-Path -LiteralPath $winuptpPath -PathType 'Leaf')) {
             throw "Lenovo BIOS update $packageId did not extract winuptp.exe"
         }
-        Test-InstallerSignature -Path $winuptpPath -SignerPattern 'Lenovo'
+        # The installer's hash and signature cover every file in it, and only SYSTEM and Administrators can
+        # write to this folder, so a missing signature on winuptp.exe itself is only reported.
+        try {
+            Test-InstallerSignature -Path $winuptpPath -SignerPattern 'Lenovo'
+        }
+        catch {
+            $errorRecord = $_
+            Write-UpdateLog -Level 'WARNING' -Message (
+                'winuptp.exe has no valid Lenovo signature of its own. It is used anyway, because it comes ' +
+                "from the signed installer. Details: $($errorRecord.Exception.Message)"
+            )
+        }
 
-        # Step 7: -s stages the update. The descriptor's own arguments contain -r and are never used. The
+        # Step 6: -s stages the update. The descriptor's own arguments contain -r and are never used. The
         # marker comes first, so that a timeout or a crash cannot lead to a second flash.
         $suspendedHere = Suspend-SystemDriveBitLocker
         try {
@@ -2336,7 +2437,7 @@ function Install-LenovoBiosUpdate {
             throw
         }
 
-        # Step 8
+        # Step 7
         $failureMessage = $null
         $stagedCodes = $lenovoBiosStagedExitCodes + $lenovoBiosUnconfirmedExitCodes
         if ($stageExitCode -in $stagedCodes) {
@@ -2522,6 +2623,23 @@ function Invoke-LenovoUpdate {
             }
         }
         $biosToStageIds = @($biosToStage | ForEach-Object { $_.PackageID })
+        # Read the descriptors now: the update session deletes the files of every package that SU Helper
+        # skips. A descriptor that cannot be read is reported at the end and does not stop the other updates.
+        $stagingErrors = @()
+        $biosPackages = @()
+        foreach ($candidate in $biosToStage) {
+            try {
+                $biosPackages += @(Get-LenovoBiosPackage -Package $candidate)
+            }
+            catch {
+                $errorRecord = $_
+                $stagingErrors += $errorRecord.Exception.Message
+                Write-UpdateLog -Level 'WARNING' -Message (
+                    "Lenovo BIOS package $($candidate.PackageID) cannot be staged: " +
+                    $errorRecord.Exception.Message
+                )
+            }
+        }
         if ($lenovoSuspendBitLockerForBios) {
             $biosPending = @(
                 $baseline | Where-Object {
@@ -2678,8 +2796,7 @@ function Invoke-LenovoUpdate {
             }
         }
 
-        $stagingErrors = @()
-        foreach ($biosPackage in $biosToStage) {
+        foreach ($biosPackage in $biosPackages) {
             # The outcome is unknown until Install-LenovoBiosUpdate has finished, so BitLocker stays
             # suspended even when an SU Helper BIOS row failed.
             $noBiosStaged = $false

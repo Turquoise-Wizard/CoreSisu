@@ -1,41 +1,131 @@
 BeforeAll {
     . (Join-Path -Path $PSScriptRoot -ChildPath 'TestHelper.ps1')
     . (Get-UpdateFirmwareDefinition -ScriptPath $scriptUnderTestPath)
+}
 
-    $script:installerText = 'fake installer content'
-    $installerBytes = [System.Text.Encoding]::ASCII.GetBytes($script:installerText)
-    $hashAlgorithm = [System.Security.Cryptography.SHA256]::Create()
-    $hashBytes = $hashAlgorithm.ComputeHash($installerBytes)
-    $script:installerHash = [System.BitConverter]::ToString($hashBytes) -replace '-', ''
-    $hashAlgorithm.Dispose()
-
-    function New-TestBiosPackage {
-        param(
-            [string]$FolderPath,
-            [string]$FileName = 'r0zuj32w.exe',
-            [string]$Hash = $script:installerHash,
-            [string]$Cmdline = '%PACKAGEPATH%\winuptp.exe -r',
-            [string]$ReadmeUrl = 'https://download.lenovo.com/pccbbs/mobiles/r0zuj32w.html',
-            [string]$DescriptorId = 'r0zuj32w'
-        )
-        $descriptorPath = Join-Path -Path $FolderPath -ChildPath 'descriptor.xml'
-        $descriptorText = @"
-<?xml version="1.0" encoding="utf-8"?>
-<Package name="TEST" id="$DescriptorId" version="1.0">
-  <Install rc="0,1" type="cmd"><Cmdline id="EN">$Cmdline</Cmdline></Install>
-  <Files><Installer><File><Name>$FileName</Name><CRC>$Hash</CRC><Size>22</Size></File></Installer></Files>
-</Package>
-"@
-        [System.IO.File]::WriteAllText($descriptorPath, $descriptorText)
-        [PSCustomObject]@{
+Describe 'Get-LenovoBiosPackage' {
+    BeforeEach {
+        $testRootPath = Join-Path -Path 'TestDrive:' -ChildPath ([guid]::NewGuid().ToString())
+        New-Item -ItemType 'Directory' -Path $testRootPath | Out-Null
+        $testRootPath = (Resolve-Path -LiteralPath $testRootPath).ProviderPath
+        $logPath = Join-Path -Path $testRootPath -ChildPath 'test.log'
+        $lenovoSessionPath = Join-Path -Path $testRootPath -ChildPath 'session'
+        $biosFilesPath = Join-Path -Path $lenovoSessionPath -ChildPath 'Repository\r0zuj32w'
+        New-Item -ItemType 'Directory' -Path $biosFilesPath -Force | Out-Null
+        $descriptorPath = Join-Path -Path $biosFilesPath -ChildPath 'r0zuj32w_2_.xml'
+        Write-TestBiosDescriptor -Path $descriptorPath
+        $pendingUpdate = [PSCustomObject]@{
             PackageID      = 'r0zuj32w'
             PackageType    = 'Bios'
             RebootType     = 'RebootForced'
-            Title          = 'BIOS Update'
-            Version        = '1.0'
-            ReadmeUrl      = $ReadmeUrl
+            Title          = 'BIOS Update Utility - 10/11'
+            Version        = '1.38'
+            ReadmeUrl      = 'https://download.lenovo.com/pccbbs/mobiles/r0zuj32w.html'
             DescriptorPath = $descriptorPath
         }
+    }
+
+    It 'returns what is needed to download and check the installer' {
+        $result = Get-LenovoBiosPackage -Package $pendingUpdate
+        $result.PackageID | Should -Be 'r0zuj32w'
+        $result.InstallerName | Should -Be 'r0zuj32w.exe'
+        $result.DownloadUri | Should -Be 'https://download.lenovo.com/pccbbs/mobiles/r0zuj32w.exe'
+        $result.Sha256 | Should -Be '6E2441D83AD341123021D5DE97229586375E4FA668197AB56ECB14BE2FC77680'
+    }
+
+    It 'returns nothing for a BIOS that does not use winuptp' {
+        Write-TestBiosDescriptor -Path $descriptorPath -Cmdline 'Flash.cmd /quiet'
+        Get-LenovoBiosPackage -Package $pendingUpdate | Should -BeNullOrEmpty
+        Get-Content -LiteralPath $logPath -Raw | Should -Match 'WARNING.*does not use winuptp'
+    }
+
+    It 'throws when the descriptor has been deleted' {
+        Remove-Item -LiteralPath $descriptorPath
+        { Get-LenovoBiosPackage -Package $pendingUpdate } | Should -Throw -ExpectedMessage '*r0zuj32w_2_.xml*'
+    }
+
+    It 'refuses a descriptor outside the session folder: <Name>' -ForEach @(
+        @{ Name = 'another folder'; Path = 'C:\Windows\Temp\evil.xml' }
+        @{ Name = 'a path with ..'; Path = '<session>\..\evil.xml' }
+        @{ Name = 'a UNC path'; Path = '\\fileserver\share\evil.xml' }
+    ) {
+        $pendingUpdate.DescriptorPath = $Path.Replace('<session>', $lenovoSessionPath)
+        { Get-LenovoBiosPackage -Package $pendingUpdate } |
+            Should -Throw -ExpectedMessage '*not in the session*'
+    }
+
+    It 'refuses a descriptor for another package' {
+        Write-TestBiosDescriptor -Path $descriptorPath -PackageId 'other'
+        { Get-LenovoBiosPackage -Package $pendingUpdate } |
+            Should -Throw -ExpectedMessage '*does not describe that package*'
+    }
+
+    It 'refuses an installer name with a path in it' {
+        Write-TestBiosDescriptor -Path $descriptorPath -InstallerName '..\evil.exe'
+        { Get-LenovoBiosPackage -Package $pendingUpdate } |
+            Should -Throw -ExpectedMessage '*not a plain .exe file name*'
+    }
+
+    It 'refuses a download outside download.lenovo.com' {
+        $pendingUpdate.ReadmeUrl = 'https://example.com/r0zuj32w.html'
+        { Get-LenovoBiosPackage -Package $pendingUpdate } | Should -Throw -ExpectedMessage '*points outside*'
+    }
+}
+
+Describe 'Get-LenovoProxyUri' {
+    BeforeEach {
+        $lenovoLogSourcePath = Join-Path -Path $TestDrive -ChildPath ([guid]::NewGuid().ToString())
+        $addinFolderPath = Join-Path -Path $lenovoLogSourcePath -ChildPath 'LenovoSystemUpdateAddin'
+        New-Item -ItemType 'Directory' -Path $addinFolderPath -Force | Out-Null
+        $olderLogPath = Join-Path -Path $addinFolderPath -ChildPath (
+            'LenovoSystemUpdateAddin_20261210-090000-001.log'
+        )
+        $newerLogPath = Join-Path -Path $addinFolderPath -ChildPath (
+            'LenovoSystemUpdateAddin_20261211-152612-001.log'
+        )
+        $linePrefix = '2026-12-11 15.26.24.556:[tid:9] Info [ConnectionSettings.GetConnectionForURL]: '
+    }
+
+    It 'returns the proxy that the add-in used last' {
+        Set-Content -LiteralPath $newerLogPath -Value @(
+            "${linePrefix}Proxy connection found:http://first.example.com:8080/"
+            "${linePrefix}Proxy connection found:http://last.example.com:8080/"
+            "${linePrefix}Creating a new Connection Settings Bean instance to Host: download.lenovo.com"
+        )
+        Set-Content -LiteralPath $olderLogPath -Value (
+            "${linePrefix}Proxy connection found:http://old.example.com:3128/"
+        )
+        Get-LenovoProxyUri | Should -Be 'http://last.example.com:8080/'
+    }
+
+    It 'reads a log that the add-in still has open' {
+        $stream = [System.IO.FileStream]::new(
+            $newerLogPath,
+            [System.IO.FileMode]::Create,
+            [System.IO.FileAccess]::Write,
+            [System.IO.FileShare]::ReadWrite
+        )
+        try {
+            $lineBytes = [System.Text.Encoding]::UTF8.GetBytes(
+                "${linePrefix}Proxy connection found:http://open.example.com:8080/`r`n"
+            )
+            $stream.Write($lineBytes, 0, $lineBytes.Length)
+            $stream.Flush()
+            Get-LenovoProxyUri | Should -Be 'http://open.example.com:8080/'
+        }
+        finally {
+            $stream.Dispose()
+        }
+    }
+
+    It 'returns nothing when the add-in used no proxy' {
+        Set-Content -LiteralPath $newerLogPath -Value "${linePrefix}Direct connection found"
+        Get-LenovoProxyUri | Should -BeNullOrEmpty
+    }
+
+    It 'returns nothing when there is no add-in log' {
+        Remove-Item -LiteralPath $addinFolderPath -Recurse
+        Get-LenovoProxyUri | Should -BeNullOrEmpty
     }
 }
 
@@ -80,9 +170,9 @@ Describe 'Install-LenovoBiosUpdate' {
         $logFolderPath = $testRootPath
         $computerName = 'TESTPC'
         $permanentFolderPath = $testRootPath
-        $lenovoSessionPath = $testRootPath
         $lenovoBiosFolderPath = Join-Path -Path $testRootPath -ChildPath 'LenovoBios'
         $lenovoBiosMarkerPath = Join-Path -Path $testRootPath -ChildPath 'LenovoBiosStaged.json'
+        $lenovoLogSourcePath = Join-Path -Path $testRootPath -ChildPath 'VantageLogs'
         $script:retryNeeded = $false
         $script:vendorRestartRequired = $false
         $script:winuptpExitCode = 0
@@ -90,11 +180,13 @@ Describe 'Install-LenovoBiosUpdate' {
         $script:lastBoot = [datetime]::Now.AddDays(-1)
         $script:powerReady = $true
         $script:downloadFails = $false
+        $script:directDownloadFails = $false
         $script:callOrder = [System.Collections.Generic.List[string]]::new()
 
         Mock -CommandName 'Invoke-WebRequest' -MockWith {
             if ($script:downloadFails) { throw 'download failed' }
-            [System.IO.File]::WriteAllText($OutFile, $script:installerText)
+            if ($script:directDownloadFails -and -not $Proxy) { throw 'no route to the server' }
+            [System.IO.File]::WriteAllText($OutFile, $testInstallerText)
         }
         Mock -CommandName 'Invoke-NativeProcess' -MockWith {
             if ($FilePath -like '*winuptp.exe') {
@@ -118,7 +210,12 @@ Describe 'Install-LenovoBiosUpdate' {
         Mock -CommandName 'Get-BitLockerVolume' -MockWith { [PSCustomObject]@{ ProtectionStatus = 'On' } }
         Mock -CommandName 'Suspend-BitLocker' -MockWith { $script:callOrder.Add('suspend') }
         Mock -CommandName 'Resume-BitLocker' -MockWith { }
-        $package = New-TestBiosPackage -FolderPath $testRootPath
+        $package = [PSCustomObject]@{
+            PackageID     = 'r0zuj32w'
+            InstallerName = 'r0zuj32w.exe'
+            DownloadUri   = 'https://download.lenovo.com/pccbbs/mobiles/r0zuj32w.exe'
+            Sha256        = $testInstallerHash
+        }
     }
 
     It 'downloads from Lenovo, checks and stages the BIOS' {
@@ -332,16 +429,6 @@ Describe 'Install-LenovoBiosUpdate' {
             Should -Be 'r0zuj32w'
     }
 
-    It 'refuses a descriptor outside the session folder: <Name>' -ForEach @(
-        @{ Name = 'another folder'; Path = 'C:\Windows\Temp\evil.xml' }
-        @{ Name = 'a path with ..'; Path = '<session>\..\evil.xml' }
-        @{ Name = 'a UNC path'; Path = '\\fileserver\share\evil.xml' }
-    ) {
-        $package.DescriptorPath = $Path.Replace('<session>', $lenovoSessionPath)
-        { Install-LenovoBiosUpdate -Package $package } | Should -Throw -ExpectedMessage '*not in the session*'
-        Should -Invoke -CommandName 'Invoke-WebRequest' -Times 0 -Exactly
-    }
-
     It 'defers when the power is not connected any more' {
         $script:powerReady = $false
         Install-LenovoBiosUpdate -Package $package
@@ -357,8 +444,49 @@ Describe 'Install-LenovoBiosUpdate' {
         Should -Invoke -CommandName 'Suspend-BitLocker' -Times 0 -Exactly
     }
 
+    Context 'when Lenovo used a proxy for the scan' {
+        BeforeEach {
+            $addinFolderPath = Join-Path -Path $lenovoLogSourcePath -ChildPath 'LenovoSystemUpdateAddin'
+            New-Item -ItemType 'Directory' -Path $addinFolderPath -Force | Out-Null
+            $addinLogPath = Join-Path -Path $addinFolderPath -ChildPath 'LenovoSystemUpdateAddin_a.log'
+            Set-Content -LiteralPath $addinLogPath -Value (
+                '2026-12-11 15.26.24.556:[tid:9] Info [ConnectionSettings.GetConnectionForURL]: ' +
+                'Proxy connection found:http://proxy.example.com:8080/'
+            )
+        }
+
+        It 'stages the BIOS through that proxy when the first download fails' {
+            $script:directDownloadFails = $true
+            Install-LenovoBiosUpdate -Package $package
+            Should -Invoke -CommandName 'Invoke-WebRequest' -Times 1 -Exactly -ParameterFilter {
+                $Proxy -eq 'http://proxy.example.com:8080/' -and
+                $Uri -eq 'https://download.lenovo.com/pccbbs/mobiles/r0zuj32w.exe'
+            }
+            Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 1 -Exactly -ParameterFilter {
+                $FilePath -like '*winuptp.exe'
+            }
+            $script:retryNeeded | Should -BeFalse
+            Get-Content -LiteralPath $logPath -Raw |
+                Should -Match 'no route to the server.*http://proxy\.example\.com:8080/'
+        }
+
+        It 'does not use that proxy when the first download works' {
+            Install-LenovoBiosUpdate -Package $package
+            Should -Invoke -CommandName 'Invoke-WebRequest' -Times 1 -Exactly
+            Should -Invoke -CommandName 'Invoke-WebRequest' -Times 0 -Exactly -ParameterFilter { $Proxy }
+        }
+
+        It 'defers when the download fails through that proxy too' {
+            $script:downloadFails = $true
+            { Install-LenovoBiosUpdate -Package $package } | Should -Not -Throw
+            Should -Invoke -CommandName 'Invoke-WebRequest' -Times 2 -Exactly
+            $script:retryNeeded | Should -BeTrue
+            Get-Content -LiteralPath $logPath -Raw | Should -Match 'WARNING.*could not be downloaded'
+        }
+    }
+
     It 'accepts a SHA-256 in lower case' {
-        $package = New-TestBiosPackage -FolderPath $testRootPath -Hash $script:installerHash.ToLowerInvariant()
+        $package.Sha256 = $testInstallerHash.ToLowerInvariant()
         { Install-LenovoBiosUpdate -Package $package } | Should -Not -Throw
         Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 1 -Exactly -ParameterFilter {
             $FilePath -like '*winuptp.exe'
@@ -366,34 +494,27 @@ Describe 'Install-LenovoBiosUpdate' {
     }
 
     It 'refuses a download with the wrong hash' {
-        $package = New-TestBiosPackage -FolderPath $testRootPath -Hash ('0' * 64)
+        $package.Sha256 = '0' * 64
         { Install-LenovoBiosUpdate -Package $package } | Should -Throw -ExpectedMessage '*SHA-256*'
         Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 0 -Exactly
     }
 
-    It 'refuses a descriptor for another package' {
-        $package = New-TestBiosPackage -FolderPath $testRootPath -DescriptorId 'other'
-        { Install-LenovoBiosUpdate -Package $package } | Should -Throw
-        Should -Invoke -CommandName 'Invoke-WebRequest' -Times 0 -Exactly
+    It 'refuses an installer without a valid Lenovo signature' {
+        Mock -CommandName 'Test-InstallerSignature' -MockWith { throw 'signature check failed' }
+        { Install-LenovoBiosUpdate -Package $package } |
+            Should -Throw -ExpectedMessage '*signature check failed*'
+        Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 0 -Exactly
     }
 
-    It 'refuses a package name with a path in it' {
-        $package = New-TestBiosPackage -FolderPath $testRootPath -FileName '..\evil.exe'
-        { Install-LenovoBiosUpdate -Package $package } | Should -Throw
-        Should -Invoke -CommandName 'Invoke-WebRequest' -Times 0 -Exactly
-    }
-
-    It 'refuses a download outside download.lenovo.com' {
-        $package = New-TestBiosPackage -FolderPath $testRootPath -ReadmeUrl 'https://example.com/r0zuj32w.html'
-        { Install-LenovoBiosUpdate -Package $package } | Should -Throw
-        Should -Invoke -CommandName 'Invoke-WebRequest' -Times 0 -Exactly
-    }
-
-    It 'skips a BIOS that does not use winuptp' {
-        $package = New-TestBiosPackage -FolderPath $testRootPath -Cmdline 'Flash.cmd /quiet'
+    It 'stages the BIOS and warns when only winuptp.exe has no signature of its own' {
+        Mock -CommandName 'Test-InstallerSignature' -MockWith {
+            if ($Path -like '*winuptp.exe') { throw "status 'NotSigned'" }
+        }
         { Install-LenovoBiosUpdate -Package $package } | Should -Not -Throw
-        Get-Content -LiteralPath $logPath -Raw | Should -Match 'WARNING.*does not use winuptp'
-        Should -Invoke -CommandName 'Invoke-WebRequest' -Times 0 -Exactly
+        Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 1 -Exactly -ParameterFilter {
+            $FilePath -like '*winuptp.exe' -and $ArgumentList -ceq '-s'
+        }
+        Get-Content -LiteralPath $logPath -Raw | Should -Match "WARNING.*winuptp\.exe.*status 'NotSigned'"
     }
 
     It 'changes nothing with -WhatIf' {
