@@ -28,6 +28,14 @@ Describe 'Install-LenovoThinInstaller' {
         Test-Path -LiteralPath $logPath | Should -BeFalse
     }
 
+    It 'installs when the Vantage service is gone, even if SU Helper is still there' {
+        Set-Content -LiteralPath $suHelperPath -Value 'x'
+        Install-LenovoThinInstaller
+        Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 1 -Exactly -ParameterFilter {
+            $ArgumentList -ceq 'Install -ThinInstaller'
+        }
+    }
+
     It 'installs with Install -ThinInstaller after checking both signatures' {
         Mock -CommandName 'Invoke-NativeProcess' -MockWith {
             Set-Content -LiteralPath $suHelperPath -Value 'x'

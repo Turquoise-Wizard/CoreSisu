@@ -77,25 +77,33 @@ Describe 'Remove-LenovoVantageApp' {
         }
     }
 
-    It 'runs Uninstall -Vantage from the source folder on a deployment run' {
-        $packagePath = Join-Path -Path $sourceFolderPath -ChildPath $lenovoPackageFolderName
-        New-Item -ItemType 'Directory' -Path $packagePath -Force | Out-Null
-        Set-Content -LiteralPath (Join-Path -Path $packagePath -ChildPath $lenovoInstallerName) -Value 'x'
-        New-Item -ItemType 'Directory' -Path $permanentFolderPath | Out-Null
-        $script:fakeService = [PSCustomObject]@{ Name = 'LenovoVantageService' }
-        Remove-LenovoVantageApp | Should -BeTrue
-        Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 1 -Exactly -ParameterFilter {
-            $ArgumentList -eq 'Uninstall -Vantage' -and $FilePath -like "$sourceFolderPath*"
-        }
-    }
-
-    Context 'after Uninstall -Vantage has returned' {
+    Context 'when the Vantage service is installed' {
         BeforeEach {
             $packagePath = Join-Path -Path $sourceFolderPath -ChildPath $lenovoPackageFolderName
             New-Item -ItemType 'Directory' -Path $packagePath -Force | Out-Null
             Set-Content -LiteralPath (Join-Path -Path $packagePath -ChildPath $lenovoInstallerName) -Value 'x'
             New-Item -ItemType 'Directory' -Path $permanentFolderPath | Out-Null
             $script:fakeService = [PSCustomObject]@{ Name = 'LenovoVantageService' }
+        }
+
+        It 'runs Uninstall -Vantage from the source folder on a deployment run' {
+            Remove-LenovoVantageApp | Should -BeTrue
+            Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 1 -Exactly -ParameterFilter {
+                $ArgumentList -eq 'Uninstall -Vantage' -and $FilePath -like "$sourceFolderPath*"
+            }
+        }
+
+        It 'runs Uninstall -Vantage when it removed a Vantage app, even if SU Helper is there' {
+            Set-Content -LiteralPath $suHelperPath -Value 'x'
+            $script:fakeAppx = @([PSCustomObject]@{
+                    Name            = 'E046963F.LenovoSettingsforEnterprise'
+                    PackageFullName = 'E046963F.LenovoSettingsforEnterprise_20.2608.19.0_x64__k1h2ywk1493x8'
+                })
+            Remove-LenovoVantageApp | Should -BeTrue
+            Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 1 -Exactly -ParameterFilter {
+                $ArgumentList -eq 'Uninstall -Vantage'
+            }
+            $script:fakeService | Should -BeNullOrEmpty -Because 'the script waits until the service is gone'
         }
 
         It 'waits until the Vantage service is gone' {
