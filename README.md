@@ -25,7 +25,7 @@
 
 ## 🚀 How it works
 
-1. **You deploy it once** from SCCM, a network share or a USB drive.
+1. **You deploy it once** from Intune/SCCM, a network share or a USB drive.
 2. **It sets itself up.** It saves a copy of itself without the BIOS password in `C:\ProgramData\Manufacturer-Updates`, which only SYSTEM and Administrators can open. The password is stored encrypted and can only be decrypted on that computer.
 3. **It updates right away**, as part of the deployment run.
 4. **It checks every day.** A scheduled task named `ManufacturerFirmwareUpdates` starts between 12:00 and 14:00. It installs updates only when the last successful run is at least 14 days old.
