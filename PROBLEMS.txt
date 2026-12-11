@@ -120,5 +120,5 @@ C13. Missing tests:
 
 D. OTHER
 --------
-D1. [FIXED] BPW.bin was deleted from the repo. It is still in git history; see TODO.md.
+D1. [FIXED] BPW.bin was deleted from the repo, and removed from git history on 2026-12-11.
 D2. [FIXED] The update interval is 14 days ($updateIntervalDays = 14).

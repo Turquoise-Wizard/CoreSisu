@@ -26,4 +26,4 @@ The plan is `docs/superpowers/plans/2026-12-09-lenovo-support.md`. Tasks 1-8 and
   - [x] Tasks 1-6: `Install -ThinInstaller`, Lenovo's schedule switched off, the session wait, the real status values, BIOS staging with `winuptp.exe -s`, and these notes. Tested only with mocks.
   - [ ] Task 7 (owner, manual): the second test on the ThinkPad. It must pass before main is deployed to Lenovo computers. The items to confirm are B16-B22 in `PROBLEMS.txt`.
 - [x] **Remove `BPW.bin`.** The owner deleted it from the working tree.
-  - [ ] Optional: the file is still in git history (and on GitHub). Removing it from history needs a history rewrite and a force push. Ask the owner first.
+  - [x] Removed from git history on 2026-12-11 with a history rewrite and a force push, at the owner's request. Commit IDs from before that date no longer match.
