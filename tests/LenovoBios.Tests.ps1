@@ -263,6 +263,17 @@ Describe 'Install-LenovoBiosUpdate' {
         Get-Content -LiteralPath $logPath -Raw | Should -Match 'WARNING.*WINUPTP\.log could not be read'
     }
 
+    It 'gives every download attempt a time limit' {
+        # Without one, Windows PowerShell 5.1 waits forever for a server that accepts but never answers.
+        $script:directDownloadFails = $true
+        Mock -CommandName 'Get-LenovoProxyUri' -MockWith { 'http://proxy.example:8080/' }
+        Install-LenovoBiosUpdate -Package $package
+        Should -Invoke -CommandName 'Invoke-WebRequest' -Times 2 -Exactly
+        Should -Invoke -CommandName 'Invoke-WebRequest' -Times 2 -Exactly -ParameterFilter {
+            $TimeoutSec -eq 120
+        }
+    }
+
     It 'never passes -r to winuptp' {
         Install-LenovoBiosUpdate -Package $package
         Should -Invoke -CommandName 'Invoke-NativeProcess' -Times 0 -Exactly -ParameterFilter {

@@ -2398,10 +2398,12 @@ function Install-LenovoBiosUpdate {
                 [System.Net.SecurityProtocolType]::Tls12
             )
             Write-UpdateLog -Level 'INFO' -Message "Downloading Lenovo BIOS update $packageId from $downloadUri"
+            # Without TimeoutSec this waits forever for a server or proxy that accepts but never answers.
             $downloadParameters = @{
                 Uri             = $downloadUri
                 OutFile         = $installerPath
                 UseBasicParsing = $true
+                TimeoutSec      = 120
                 ErrorAction     = 'Stop'
             }
             try {
