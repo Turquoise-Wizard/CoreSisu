@@ -11,6 +11,8 @@ function Get-UpdateFirmwareDefinition {
     Parses the script with the PowerShell AST and keeps every top-level function definition and
     top-level assignment statement in source order. The main block (try/catch/finally) is left
     out, so dot-sourcing the result never exits, needs admin rights or changes the machine.
+    $logPath points to the Pester test drive, so that a test that sets no log of its own cannot
+    write to the real log in C:\Temp.
 
     .PARAMETER ScriptPath
     Path of the script to parse. The script itself is never run.
@@ -43,6 +45,7 @@ function Get-UpdateFirmwareDefinition {
             $statement.Extent.Text
         }
     }
+    $definitionText = @($definitionText) + '$logPath = ''TestDrive:\default-test.log'''
     [scriptblock]::Create($definitionText -join [Environment]::NewLine)
 }
 

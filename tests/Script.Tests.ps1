@@ -52,11 +52,16 @@ Describe 'UpdateFirmware.ps1 script-wide checks' {
     }
 
     It 'loads definitions without running the main block' {
-        $logPath = Join-Path -Path 'C:\Temp' -ChildPath "$($env:COMPUTERNAME)-UpdateFirmware.log"
-        $lengthBefore = if (Test-Path -LiteralPath $logPath) { (Get-Item -LiteralPath $logPath).Length } else { 0 }
+        $realLogPath = Join-Path -Path 'C:\Temp' -ChildPath "$($env:COMPUTERNAME)-UpdateFirmware.log"
+        $lengthBefore = (Get-Item -LiteralPath $realLogPath -ErrorAction 'SilentlyContinue').Length
         . (Get-UpdateFirmwareDefinition -ScriptPath $scriptUnderTestPath)
-        $lengthAfter = if (Test-Path -LiteralPath $logPath) { (Get-Item -LiteralPath $logPath).Length } else { 0 }
+        $lengthAfter = (Get-Item -LiteralPath $realLogPath -ErrorAction 'SilentlyContinue').Length
         Get-Command -Name 'Write-UpdateLog' -CommandType 'Function' | Should -Not -BeNullOrEmpty
         $lengthAfter | Should -Be $lengthBefore
+    }
+
+    It 'never gives a test the real log of this computer' {
+        . (Get-UpdateFirmwareDefinition -ScriptPath $scriptUnderTestPath)
+        $logPath | Should -BeLike 'TestDrive:*'
     }
 }
