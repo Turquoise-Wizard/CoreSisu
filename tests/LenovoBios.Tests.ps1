@@ -181,6 +181,8 @@ Describe 'Install-LenovoBiosUpdate' {
         $script:powerReady = $true
         $script:downloadFails = $false
         $script:directDownloadFails = $false
+        $script:winuptpLogLines = @('Flash update finished.')
+        $script:lockWinuptpLog = $false
         $script:callOrder = [System.Collections.Generic.List[string]]::new()
 
         Mock -CommandName 'Invoke-WebRequest' -MockWith {
@@ -199,7 +201,11 @@ Describe 'Install-LenovoBiosUpdate' {
             $null = $ArgumentList -match '/DIR="([^"]+)"'
             New-Item -ItemType 'Directory' -Path $Matches[1] -Force | Out-Null
             [System.IO.File]::WriteAllText((Join-Path -Path $Matches[1] -ChildPath 'winuptp.exe'), 'x')
-            [System.IO.File]::WriteAllText((Join-Path -Path $Matches[1] -ChildPath 'WINUPTP.log'), 'log')
+            $winuptpLogPath = Join-Path -Path $Matches[1] -ChildPath 'WINUPTP.log'
+            [System.IO.File]::WriteAllLines($winuptpLogPath, [string[]]$script:winuptpLogLines)
+            if ($script:lockWinuptpLog) {
+                $script:winuptpLogLock = [System.IO.File]::Open($winuptpLogPath, 'Open', 'Read', 'None')
+            }
             return 0
         }
         Mock -CommandName 'Test-InstallerSignature' -MockWith { }
@@ -232,8 +238,29 @@ Describe 'Install-LenovoBiosUpdate' {
         }
         (Get-Content -LiteralPath $lenovoBiosMarkerPath -Raw | ConvertFrom-Json).PackageID |
             Should -Be 'r0zuj32w'
-        Test-Path -LiteralPath (Join-Path -Path $logFolderPath -ChildPath 'TESTPC-WINUPTP.log') |
-            Should -BeTrue
+    }
+
+    It 'writes the end of WINUPTP.log to the log and makes no copy of the file' {
+        $lenovoBiosLogLineCount = 3
+        $script:winuptpLogLines = 'step 1', 'step 2', '', 'step 3', ' ', 'step 4', ''
+        Install-LenovoBiosUpdate -Package $package
+        $winuptpLines = @(Get-Content -LiteralPath $logPath | Where-Object { $_ -match 'WINUPTP\.log: ' })
+        $winuptpLines.Count | Should -Be 3
+        $winuptpLines[0] | Should -Match '\[INFO\] WINUPTP\.log: step 2$'
+        $winuptpLines[2] | Should -Match '\[INFO\] WINUPTP\.log: step 4$'
+        @(Get-ChildItem -LiteralPath $logFolderPath -Filter '*.log' -File).Name | Should -Be 'test.log'
+    }
+
+    It 'stages the BIOS and warns when WINUPTP.log cannot be read' {
+        $script:lockWinuptpLog = $true
+        try {
+            { Install-LenovoBiosUpdate -Package $package } | Should -Not -Throw
+        }
+        finally {
+            $script:winuptpLogLock.Dispose()
+        }
+        $script:vendorRestartRequired | Should -BeTrue
+        Get-Content -LiteralPath $logPath -Raw | Should -Match 'WARNING.*WINUPTP\.log could not be read'
     }
 
     It 'never passes -r to winuptp' {

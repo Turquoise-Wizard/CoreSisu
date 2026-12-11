@@ -53,6 +53,34 @@ Describe 'Main block wiring' {
         $mainTry | Should -Not -BeNullOrEmpty
     }
 
+    Context 'One log file' {
+        It 'shortens the log before anything else can write to it' {
+            $limitOffset = Get-FirstOffset -Ast $mainTry.Body -Name 'Limit-UpdateLog'
+            $vendorOffset = Get-FirstOffset -Ast $mainTry.Body -Name 'Get-UpdateVendor'
+            $limitOffset | Should -BeGreaterThan -1
+            $limitOffset | Should -BeLessThan $vendorOffset
+        }
+
+        It 'gives the log folder to no function and to no vendor tool' {
+            $firstFunction = @($scriptAst.EndBlock.Statements |
+                    Where-Object { $_ -is [System.Management.Automation.Language.FunctionDefinitionAst] })[0]
+            $createFolder = $mainTry.Body.Statements[0]
+            $folderUses = @($scriptAst.FindAll({
+                        param($node)
+                        $node -is [System.Management.Automation.Language.VariableExpressionAst] -and
+                        $node.VariablePath.UserPath -eq 'logFolderPath'
+                    }, $true))
+            $otherUses = @($folderUses | Where-Object {
+                    $offset = $_.Extent.StartOffset
+                    $isSetting = $offset -lt $firstFunction.Extent.StartOffset
+                    $isCreation = $offset -ge $createFolder.Extent.StartOffset -and
+                        $offset -lt $createFolder.Extent.EndOffset
+                    -not ($isSetting -or $isCreation)
+                })
+            $otherUses | ForEach-Object { "line $($_.Extent.StartLineNumber)" } | Should -BeNullOrEmpty
+        }
+    }
+
     Context 'Order before the due check' {
         It 'detects the vendor before the due check' {
             $vendorOffset = Get-FirstOffset -Ast $mainTry.Body -Name 'Get-UpdateVendor'

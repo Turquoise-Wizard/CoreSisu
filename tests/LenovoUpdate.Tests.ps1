@@ -506,19 +506,12 @@ Describe 'Invoke-LenovoUpdate' {
         Should -Invoke -CommandName 'Suspend-BitLocker' -Times 0 -Exactly
     }
 
-    It 'copies Lenovo logs to the log folder with a computer name and subfolder prefix' {
-        foreach ($componentName in 'sub', 'other') {
-            $componentPath = Join-Path -Path $lenovoLogSourcePath -ChildPath $componentName
-            New-Item -ItemType 'Directory' -Path $componentPath -Force | Out-Null
-            $componentLogPath = Join-Path -Path $componentPath -ChildPath 'vantage.log'
-            Set-Content -LiteralPath $componentLogPath -Value $componentName
-        }
+    It 'leaves the log files of Lenovo in their own folder' {
+        $componentPath = Join-Path -Path $lenovoLogSourcePath -ChildPath 'LenovoVantageService'
+        New-Item -ItemType 'Directory' -Path $componentPath -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path -Path $componentPath -ChildPath 'vantage.log') -Value 'x'
         Invoke-LenovoUpdate
-        foreach ($componentName in 'sub', 'other') {
-            $copyName = "$computerName-Lenovo-$componentName-vantage.log"
-            $copiedPath = Join-Path -Path $logFolderPath -ChildPath $copyName
-            Get-Content -LiteralPath $copiedPath | Should -Be $componentName
-        }
+        @(Get-ChildItem -LiteralPath $logFolderPath -File).Name | Should -Be 'test.log'
     }
 
     Context 'forced-restart BIOS' {
@@ -800,29 +793,6 @@ Describe 'Invoke-LenovoUpdate' {
         Get-Content -LiteralPath $logPath -Raw | Should -Match "WARNING.*Lenovo package bad 'Package bad'.*Failed"
     }
 
-    It 'copies the other Lenovo logs when one file cannot be copied' {
-        New-Item -ItemType 'Directory' -Path $lenovoLogSourcePath -Force | Out-Null
-        Set-Content -LiteralPath (Join-Path -Path $lenovoLogSourcePath -ChildPath 'a.log') -Value 'x'
-        Set-Content -LiteralPath (Join-Path -Path $lenovoLogSourcePath -ChildPath 'b.log') -Value 'x'
-        Mock -CommandName 'Copy-Item' -MockWith { throw 'locked' } -ParameterFilter {
-            $LiteralPath -like '*a.log'
-        }
-        Mock -CommandName 'Copy-Item' -MockWith { } -ParameterFilter { $LiteralPath -like '*b.log' }
-        { Invoke-LenovoUpdate } | Should -Not -Throw
-        Should -Invoke -CommandName 'Copy-Item' -Times 1 -Exactly -ParameterFilter {
-            $LiteralPath -like '*b.log'
-        }
-    }
-
-    It 'copies Lenovo logs when SU Helper is busy' {
-        $lenovoSuspendBitLockerForBios = $false
-        $script:updateExitCode = 2
-        New-Item -ItemType 'Directory' -Path $lenovoLogSourcePath -Force | Out-Null
-        Set-Content -LiteralPath (Join-Path -Path $lenovoLogSourcePath -ChildPath 'v.log') -Value 'x'
-        Invoke-LenovoUpdate
-        Test-Path -LiteralPath (Join-Path -Path $logFolderPath -ChildPath "$computerName-Lenovo-v.log") |
-            Should -BeTrue
-    }
 }
 
 Describe 'Invoke-LenovoUpdate with the real list and descriptor files' {

@@ -49,7 +49,11 @@ Add-Type -AssemblyName 'System.Security'
 # ----------------------------------------------------------------------------------------------
 $computerName = $env:COMPUTERNAME
 $logFolderPath = 'C:\Temp'
+# The only log file that this script writes and the only file that it copies to the share. Above
+# $logMaximumBytes only its newest $logKeptLineCount lines are kept.
 $logPath = Join-Path -Path $logFolderPath -ChildPath "$computerName-UpdateFirmware.log"
+$logMaximumBytes = 5MB
+$logKeptLineCount = 5000
 $networkLogFolderPath = '\\hus.fi\hussccmfs\Mediacenter\Siirto\WilleS\PS\CoreSisu\Logs'
 $permanentFolderPath = 'C:\ProgramData\Manufacturer-Updates'
 $permanentScriptPath = Join-Path -Path $permanentFolderPath -ChildPath 'UpdateFirmware.ps1'
@@ -139,6 +143,8 @@ $lenovoBiosStagedExitCodes = @(0, 14, 3010)
 $lenovoBiosUnconfirmedExitCodes = @(1, 2)
 $lenovoBiosRestartFirstExitCode = 13
 $lenovoBiosRejectedExitCodes = @(3, 4, 5, 6, 7, 8, 9, 10, 11)
+# WINUPTP writes its own log next to itself; this many of its last lines go to the log of this script.
+$lenovoBiosLogLineCount = 30
 $dcuPath = Join-Path -Path $env:SystemDrive -ChildPath 'Program Files\Dell\CommandUpdate\dcu-cli.exe'
 $dcuMinimumVersion = [version]'5.7.2'
 # 'enable' = BIOS updates are installed on BitLocker machines (BitLocker stays suspended until the next
@@ -203,14 +209,41 @@ function Write-UpdateLog {
 }
 
 
+function Limit-UpdateLog {
+    <#
+    .SYNOPSIS
+    Shortens the local log when it has grown too large.
+
+    .DESCRIPTION
+    When the log is larger than $logMaximumBytes, only its newest $logKeptLineCount lines are kept. They
+    stay in the same file, so there is never a second log file.
+
+    .EXAMPLE
+    Limit-UpdateLog
+    #>
+    [CmdletBinding()]
+    [OutputType([void])]
+    param()
+
+    if (-not (Test-Path -LiteralPath $logPath -PathType 'Leaf')) {
+        return
+    }
+    if ((Get-Item -LiteralPath $logPath).Length -le $logMaximumBytes) {
+        return
+    }
+    $newestLines = @(Get-Content -LiteralPath $logPath -Tail $logKeptLineCount -Encoding 'UTF8')
+    Set-Content -LiteralPath $logPath -Value $newestLines -Encoding 'UTF8'
+}
+
+
 function Copy-UpdateLog {
     <#
     .SYNOPSIS
-    Copies the local log, vendor logs and HP reports to the network log share.
+    Copies the local log to the network log share.
 
     .DESCRIPTION
-    Does nothing when the run was not due. A missing share or a failed copy is logged as a warning
-    and never fails the run.
+    Copies only $logPath, never a log or a report of a vendor tool. Does nothing when the run was not
+    due. A missing share or a failed copy is logged as a warning and never fails the run.
 
     .EXAMPLE
     Copy-UpdateLog
@@ -229,41 +262,8 @@ function Copy-UpdateLog {
             return
         }
 
-        Write-UpdateLog -Level 'INFO' -Message "Copying logs to $networkLogFolderPath"
+        Write-UpdateLog -Level 'INFO' -Message "Copying the log to $networkLogFolderPath"
         Copy-Item -LiteralPath $logPath -Destination $networkLogFolderPath -Force -ErrorAction 'Stop'
-
-        # Vendor tool logs / reports written by this script (C:\Temp\<computer>-*)
-        $getVendorLogParameters = @{
-            LiteralPath = $logFolderPath
-            File        = $true
-            Filter      = "$computerName-*"
-            ErrorAction = 'SilentlyContinue'
-        }
-        $vendorLogFiles = Get-ChildItem @getVendorLogParameters | Where-Object { $_.FullName -ne $logPath }
-        foreach ($vendorLogFile in $vendorLogFiles) {
-            $copyVendorLogParameters = @{
-                LiteralPath = $vendorLogFile.FullName
-                Destination = $networkLogFolderPath
-                Force       = $true
-                ErrorAction = 'Stop'
-            }
-            Copy-Item @copyVendorLogParameters
-        }
-
-        $hpReportFolderPath = Join-Path -Path $hpWorkFolderPath -ChildPath 'Report'
-        if (Test-Path -LiteralPath $hpReportFolderPath) {
-            $hpReportDestinationPath = Join-Path -Path $networkLogFolderPath -ChildPath "$computerName-HPIA-Report"
-            New-Item -ItemType 'Directory' -Path $hpReportDestinationPath -Force | Out-Null
-            $copyHpReportParameters = @{
-                Path        = Join-Path -Path $hpReportFolderPath -ChildPath '*'
-                Destination = $hpReportDestinationPath
-                Recurse     = $true
-                Force       = $true
-                ErrorAction = 'Stop'
-            }
-            Copy-Item @copyHpReportParameters
-        }
-
         Write-UpdateLog -Level 'INFO' -Message 'Log copy completed; this confirmation is recorded locally.'
     }
     catch {
@@ -1760,63 +1760,6 @@ function Get-LenovoUpdateHistory {
 }
 
 
-function Copy-LenovoLog {
-    <#
-    .SYNOPSIS
-    Copies Lenovo's own log files to the log folder, best effort.
-
-    .DESCRIPTION
-    Copies every *.log file under $lenovoLogSourcePath to the log folder with a computer name prefix so
-    Copy-UpdateLog sends them to the share. Vantage writes one subfolder per component, so the subfolder
-    path is part of the copy name (<computer>-Lenovo-<subfolder>-<file>) and files with the same name do
-    not overwrite each other. Each file has its own try/catch, so one locked file does not stop the rest.
-    A failure is logged as a WARNING and never thrown.
-
-    .EXAMPLE
-    Copy-LenovoLog
-
-    .OUTPUTS
-    None
-    #>
-    [CmdletBinding(SupportsShouldProcess)]
-    [OutputType([void])]
-    param()
-
-    if (-not (Test-Path -LiteralPath $lenovoLogSourcePath)) {
-        return
-    }
-    try {
-        $sourceRootPath = (Get-Item -LiteralPath $lenovoLogSourcePath).FullName.TrimEnd('\')
-        $logFiles = @(Get-ChildItem -LiteralPath $sourceRootPath -Filter '*.log' -Recurse -File)
-    }
-    catch {
-        $errorRecord = $_
-        Write-UpdateLog -Level 'WARNING' -Message (
-            "Lenovo logs could not be listed: $($errorRecord.Exception.Message)"
-        )
-        return
-    }
-    foreach ($logFile in $logFiles) {
-        try {
-            $relativePath = $logFile.FullName.Substring($sourceRootPath.Length).TrimStart('\')
-            $copyName = "$computerName-Lenovo-$($relativePath -replace '\\', '-')"
-            $copyParameters = @{
-                LiteralPath = $logFile.FullName
-                Destination = Join-Path -Path $logFolderPath -ChildPath $copyName
-                Force       = $true
-            }
-            Copy-Item @copyParameters
-        }
-        catch {
-            $errorRecord = $_
-            Write-UpdateLog -Level 'WARNING' -Message (
-                "Lenovo log $($logFile.Name) could not be copied: $($errorRecord.Exception.Message)"
-            )
-        }
-    }
-}
-
-
 function Get-LenovoSessionLogOffset {
     <#
     .SYNOPSIS
@@ -2237,7 +2180,8 @@ function Install-LenovoBiosUpdate {
     is resumed. The restart flag is set for every outcome except 3 to 11. Any other outcome (a timeout
     or an unknown exit code) throws, keeps the marker and leaves BitLocker suspended. If the marker cannot
     be written, winuptp.exe is not started, BitLocker is resumed and this throws. BitLocker is resumed
-    only when this function suspended it. WINUPTP.log is copied to the log folder.
+    only when this function suspended it. The last $lenovoBiosLogLineCount lines of WINUPTP.log, which
+    winuptp.exe writes next to itself, are added to the log.
 
     .PARAMETER Package
     A Get-LenovoBiosPackage object.
@@ -2447,7 +2391,7 @@ function Install-LenovoBiosUpdate {
                 $markerLevel = 'WARNING'
                 $markerText = (
                     "Lenovo BIOS update $packageId returned exit code $stageExitCode, so staging is " +
-                    'unconfirmed; check WINUPTP.log.'
+                    'unconfirmed; see the WINUPTP.log lines in this log.'
                 )
             }
             $script:vendorRestartRequired = $true
@@ -2505,13 +2449,17 @@ function Install-LenovoBiosUpdate {
         $winuptpLogPath = Join-Path -Path $extractedPath -ChildPath 'WINUPTP.log'
         if (Test-Path -LiteralPath $winuptpLogPath -PathType 'Leaf') {
             try {
-                $logCopyPath = Join-Path -Path $logFolderPath -ChildPath "$computerName-WINUPTP.log"
-                Copy-Item -LiteralPath $winuptpLogPath -Destination $logCopyPath -Force -ErrorAction 'Stop'
+                $winuptpLines = Get-Content -LiteralPath $winuptpLogPath -ErrorAction 'Stop' |
+                    Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
+                    Select-Object -Last $lenovoBiosLogLineCount
+                foreach ($winuptpLine in $winuptpLines) {
+                    Write-UpdateLog -Level 'INFO' -Message "WINUPTP.log: $winuptpLine"
+                }
             }
             catch {
                 $errorRecord = $_
                 Write-UpdateLog -Level 'WARNING' -Message (
-                    "WINUPTP.log could not be copied: $($errorRecord.Exception.Message)"
+                    "WINUPTP.log could not be read: $($errorRecord.Exception.Message)"
                 )
             }
         }
@@ -2549,8 +2497,7 @@ function Invoke-LenovoUpdate {
     $script:retryNeeded, except a BIOS package while BIOS updates are switched off. A package with another
     known reboot type is skipped by design, and one without a list entry is logged as not installed for
     an unknown reason, with no retry. An update history with no rows after the session also sets
-    $script:retryNeeded. Lenovo's own logs are copied in every case. The caller checks Test-BiosUpdatePower
-    first.
+    $script:retryNeeded. The caller checks Test-BiosUpdatePower first.
 
     .EXAMPLE
     Invoke-LenovoUpdate
@@ -2845,7 +2792,6 @@ function Invoke-LenovoUpdate {
             }
         }
         Set-LenovoVantageConfiguration
-        Copy-LenovoLog
     }
 }
 
@@ -2915,9 +2861,7 @@ try {
     if (-not (Test-Path -LiteralPath $logFolderPath)) {
         New-Item -ItemType 'Directory' -Path $logFolderPath -Force | Out-Null
     }
-    if ((Test-Path -LiteralPath $logPath) -and ((Get-Item -LiteralPath $logPath).Length -gt 5MB)) {
-        Move-Item -LiteralPath $logPath -Destination "$logPath.old" -Force
-    }
+    Limit-UpdateLog
 
     # Deployment run = not started from the saved copy.
     if ($sourceScriptPath -and (Test-Path -LiteralPath $sourceScriptPath -PathType 'Leaf')) {
@@ -3005,15 +2949,9 @@ try {
         }
         Write-UpdateLog -Level 'INFO' -Message 'Dell Command Update is installed and its service is running.'
 
-        $dellScanLogPath = Join-Path -Path $logFolderPath -ChildPath "$computerName-dcu-scan.log"
-        $dellScanReportPath = Join-Path -Path $logFolderPath -ChildPath "$computerName-dcu-scan.xml"
-        $dellScanArguments = (
-            '/scan -silent -outputLog="{0}" -report="{1}"' -f
-            $dellScanLogPath, $dellScanReportPath
-        )
         $dellScanParameters = @{
             FilePath         = $dcuPath
-            ArgumentList     = $dellScanArguments
+            ArgumentList     = '/scan -silent'
             Description      = 'Dell update scan'
             AllowedExitCodes = @(0, 1, 500) + $dellTransientCodes
             TimeoutMinutes   = 30
@@ -3043,10 +2981,9 @@ try {
             # Nothing to apply.
         }
         elseif ($powerReady) {
-            $dellApplyLogPath = Join-Path -Path $logFolderPath -ChildPath "$computerName-dcu-apply.log"
             $dellApplyArguments = (
                 '/applyUpdates -silent -reboot=disable -forceUpdate=enable ' +
-                ('-autoSuspendBitLocker={0} -outputLog="{1}"' -f $dellAutoSuspendBitLocker, $dellApplyLogPath) +
+                ('-autoSuspendBitLocker={0}' -f $dellAutoSuspendBitLocker) +
                 (Get-DellEncryptedPasswordArgument)
             )
             $dellApplyParameters = @{
