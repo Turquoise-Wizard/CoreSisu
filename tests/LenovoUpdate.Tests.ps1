@@ -390,7 +390,32 @@ Describe 'Invoke-LenovoUpdate' {
         $script:instanceClassName | Should -Be 'LenovoUpdates'
     }
 
+    It 'logs old history rows of packages that the scan no longer offers as one INFO line' {
+        # The rows and the list of the ThinkPad test. Lenovo had installed all three packages, but it did
+        # not update their history rows.
+        $script:pendingUpdates = @(
+            New-FakePendingUpdate -PackageID 'r0zmu08w' -PackageType 'FirmWare' -RebootType 'RebootForced'
+        )
+        $script:historyScan = @(
+            New-FakeUpdateRow -PackageID 'fwnva70' -Status 'NotInstalled'
+            New-FakeUpdateRow -PackageID 'n1fupa7w_w10w11' -Status 'InstallFailed'
+            New-FakeUpdateRow -PackageID 'nz4wi04w' -Status 'NotInstalled'
+            New-FakeUpdateRow -PackageID 'r0zmu08w' -Status 'Applicable'
+        )
+        $script:historyAfter = $script:historyScan
+        { Invoke-LenovoUpdate } | Should -Not -Throw
+        $script:retryNeeded | Should -BeFalse
+        $warningLines = @(Get-Content -LiteralPath $logPath | Where-Object { $_ -match '\[WARNING\]' })
+        $warningLines.Count | Should -Be 1
+        $warningLines[0] | Should -Match 'r0zmu08w.*forces a restart'
+        Get-Content -LiteralPath $logPath -Raw | Should -Match (
+            'INFO.*no longer offers.*fwnva70 \(NotInstalled\), n1fupa7w_w10w11 \(InstallFailed\), ' +
+            'nz4wi04w \(NotInstalled\)'
+        )
+    }
+
     It 'warns about packages left uninstalled without failing the run' {
+        $script:pendingUpdates = @(New-FakePendingUpdate -PackageID 'skip' -RebootType '')
         $script:historyBefore = @(New-FakeUpdateRow -PackageID 'skip' -Status 'Available')
         $script:historyAfter = @(New-FakeUpdateRow -PackageID 'skip' -Status 'Available')
         { Invoke-LenovoUpdate } | Should -Not -Throw
@@ -783,6 +808,7 @@ Describe 'Invoke-LenovoUpdate' {
     }
 
     It 'warns that a repeated failure is still failing without throwing' {
+        $script:pendingUpdates = @(New-FakePendingUpdate -PackageID 'bad')
         $script:historyBefore = @(New-FakeUpdateRow -PackageID 'bad' -Status 'Failed')
         $script:historyAfter = @(New-FakeUpdateRow -PackageID 'bad' -Status 'Failed')
         { Invoke-LenovoUpdate } | Should -Not -Throw

@@ -2567,9 +2567,10 @@ function Invoke-LenovoUpdate {
     whose reboot type SU Helper was told to install (NoRebootRequired, RebootRequested, RebootDelayed) and
     whose history row has not changed after the session is logged as not installed and sets
     $script:retryNeeded, except a BIOS package while BIOS updates are switched off. A package with another
-    known reboot type is skipped by design, and one without a list entry is logged as not installed for
-    an unknown reason, with no retry. An update history with no rows after the session also sets
-    $script:retryNeeded. The caller checks Test-BiosUpdatePower first.
+    known reboot type is skipped by design, and one without a reboot type is logged as not installed for
+    an unknown reason, with no retry. A package that is not in the list needs nothing: Lenovo keeps the old
+    status of some packages that it has installed since, so these get one INFO line. An update history with
+    no rows after the session also sets $script:retryNeeded. The caller checks Test-BiosUpdatePower first.
 
     .EXAMPLE
     Invoke-LenovoUpdate
@@ -2776,20 +2777,27 @@ function Invoke-LenovoUpdate {
                 $script:vendorRestartRequired = $true
             }
         }
+        $outdatedRows = @()
         foreach ($row in $unchangedRows) {
-            if ([string]$row.Status -match $lenovoFailedStatusPattern) {
+            if ([string]$row.Status -match $lenovoInstalledStatusPattern -or
+                [string]$row.Status -eq $lenovoNotApplicableStatus) {
+                continue
+            }
+            $pendingUpdate = $pendingUpdates | Where-Object { $_.PackageID -eq [string]$row.PackageID } |
+                Select-Object -First 1
+            if ($null -eq $pendingUpdate) {
+                # Lenovo does not always correct the row of a package that a later session installed.
+                $outdatedRows += $row
+            }
+            elseif ([string]$row.Status -match $lenovoFailedStatusPattern) {
                 Write-UpdateLog -Level 'WARNING' -Message (
                     "Lenovo package $($row.PackageID) '$($row.Title)' is still failing since an " +
                     "earlier run (Status: $($row.Status))"
                 )
             }
-            elseif ([string]$row.Status -notmatch $lenovoInstalledStatusPattern -and
-                [string]$row.Status -ne $lenovoNotApplicableStatus -and
-                [string]$row.PackageID -notin $biosToStageIds) {
-                $pendingUpdate = $pendingUpdates | Where-Object { $_.PackageID -eq [string]$row.PackageID } |
-                    Select-Object -First 1
+            elseif ([string]$row.PackageID -notin $biosToStageIds) {
                 $notInstalledText = "Lenovo package $($row.PackageID) '$($row.Title)' was not installed"
-                if ($null -eq $pendingUpdate -or [string]::IsNullOrEmpty($pendingUpdate.RebootType)) {
+                if ([string]::IsNullOrEmpty($pendingUpdate.RebootType)) {
                     Write-UpdateLog -Level 'WARNING' -Message "$notInstalledText (reason unknown)"
                 }
                 elseif ($pendingUpdate.RebootType -eq $lenovoForcedRestartType) {
@@ -2815,6 +2823,12 @@ function Invoke-LenovoUpdate {
                     $script:retryNeeded = $true
                 }
             }
+        }
+        if ($outdatedRows.Count -gt 0) {
+            $outdatedText = ($outdatedRows | ForEach-Object { "$($_.PackageID) ($($_.Status))" }) -join ', '
+            Write-UpdateLog -Level 'INFO' -Message (
+                "Lenovo no longer offers these packages, so their old status needs no action: $outdatedText"
+            )
         }
 
         foreach ($biosPackage in $biosPackages) {
